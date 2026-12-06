@@ -7,7 +7,7 @@ Made by Henaish. Personal Windows media player: Python, PySide6 and libmpv. Cont
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 ```
-Put `libmpv-2.dll` in `vendor\`. Then:
+Put `libmpv-2.dll` in `vendor\` (not in git: extract it from the `mpv-dev-x86_64-*.7z` release of shinchiro/mpv-winbuild-cmake on GitHub with 7-Zip). Then:
 ```
 .venv\Scripts\python main.py [video file]
 ```
