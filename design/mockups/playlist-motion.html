@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>7enaish Player — Playlist + motion prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&amp;family=Noto+Naskh+Arabic:wght@600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2DD4BF}a:hover{color:#5EEAD4}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.b{border-radius:10px;transition:background-color 100ms ease-out,transform 80ms ease-out}
+.b:hover{background-color:rgba(255,255,255,0.10)}
+.b:active{transform:scale(0.92)}
+.mi{transition:background-color 80ms ease-out}.mi:hover{background-color:#22253A}
+.row{transition:background-color 80ms ease-out}.row:hover{background-color:#1F2231}
+.vol .vs{width:0;margin-right:0;transition:width 160ms cubic-bezier(0.2,0,0,1),margin-right 160ms cubic-bezier(0.2,0,0,1)}
+.vol:hover .vs{width:64px;margin-right:10px}
+</style>
+
+<style>
+html{background:#05060A} body{display:flex;justify-content:center;padding:24px 0}
+#overlay{transition:opacity 150ms ease-out}
+#overlay.off{opacity:0;pointer-events:none;transition:opacity 250ms ease-in}
+#video.nocursor{cursor:none}
+.track{height:3px;transition:height 120ms ease-out,transform 120ms ease-out}
+#tl:hover .track{height:5px;transform:translateY(-1px)}
+.knob{transform:scale(.86);transition:transform 120ms ease-out}
+#tl:hover .knob{transform:scale(1)}
+.ico-pause,.ico-play{transition:opacity 140ms ease-out,transform 140ms cubic-bezier(0.2,0,0,1)}
+.paused .ico-pause,.ico-play{opacity:0;transform:scale(.6)}
+.paused .ico-play{opacity:1;transform:scale(1)}
+.gear{transition:transform 240ms cubic-bezier(0.2,0,0,1)}
+.on .gear{transform:rotate(45deg)}
+button.on{background:rgba(255,255,255,0.12)}
+#badge{transition:opacity 120ms ease-out,transform 200ms cubic-bezier(0.34,1.56,0.64,1)}
+#badge.hide{opacity:0;transform:scale(.6)}
+#menu{opacity:0;transform:translateY(6px) scale(.96);pointer-events:none;transition:opacity 100ms ease-in,transform 100ms ease-in}
+#menu.open{opacity:1;transform:none;pointer-events:auto;transition:opacity 160ms cubic-bezier(0.2,0,0,1),transform 160ms cubic-bezier(0.2,0,0,1)}
+#panel{opacity:0;transform:translateX(24px);pointer-events:none;transition:opacity 160ms ease-in,transform 160ms ease-in}
+#panel.open{opacity:1;transform:none;pointer-events:auto;transition:opacity 220ms cubic-bezier(0.2,0,0,1),transform 240ms cubic-bezier(0.2,0,0,1)}
+.bubble{opacity:0;transform:scale(.8)}
+.bubble.show{opacity:1;transform:scale(1)}
+</style>
+</head>
+<body>
+<div style="width: 1280px; height: 800px; display: flex; flex-direction: column; background: #0E0F16; color: #EEF0F6; font-family: Sora, system-ui, sans-serif; overflow: hidden">
+
+  <header style="height: 52px; flex-shrink: 0; display: flex; align-items: center; gap: 20px; padding: 0 24px">
+    <span style="font-weight: 600; font-size: 15px"><span style="color: #2DD4BF">7</span>enaish <span style="font-weight: 400; color: #9A9FB2">Player</span></span>
+    <nav style="display: flex; gap: 2px; font-size: 13px; color: #9A9FB2">
+      <button class="b" style="height: 32px; padding: 0 12px; border-radius: 16px">File</button>
+      <button class="b" style="height: 32px; padding: 0 12px; border-radius: 16px">Playback</button>
+      <button class="b" style="height: 32px; padding: 0 12px; border-radius: 16px">Settings</button>
+    </nav>
+    <div style="flex: 1"></div>
+    <div style="font-size: 13px; color: #9A9FB2"><span id="hdr"></span></div>
+  </header>
+
+  <div id="video" style="flex: 1; margin: 0 16px 16px; position: relative; border-radius: 18px; overflow: hidden; background: #000">
+    <svg width="100%" height="100%" viewBox="0 0 1248 604" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="position: absolute; inset: 0; display: block">
+      <rect width="1248" height="604" fill="#1B2232"></rect>
+      <rect y="280" width="1248" height="324" fill="#232B3D"></rect>
+      <circle cx="860" cy="230" r="56" fill="#C9875A" opacity="0.55"></circle>
+      <polygon points="0,400 170,290 320,370 510,240 690,360 850,280 1020,380 1248,300 1248,604 0,604" fill="#141A26"></polygon>
+      <polygon points="0,490 230,410 460,470 680,400 910,480 1130,420 1248,450 1248,604 0,604" fill="#0D111A"></polygon>
+    </svg>
+
+    <div class="bubble" id="bBack" style="position: absolute; top: 50%; left: 48px; width: 120px; height: 120px; margin-top: -80px; border-radius: 60px; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 600;  transition: opacity 180ms ease-out, transform 180ms cubic-bezier(0.2,0,0,1); pointer-events: none">−30 s</div>
+    <div class="bubble" id="bFwd" style="position: absolute; top: 50%; right: 48px; width: 120px; height: 120px; margin-top: -80px; border-radius: 60px; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 600;  transition: opacity 180ms ease-out, transform 180ms cubic-bezier(0.2,0,0,1); pointer-events: none">+30 s</div>
+
+    <div id="overlay" style="position: absolute; left: 0; right: 0; bottom: 0; padding-top: 48px; background: linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(0,0,0,0.72) 100%); display: flex; flex-direction: column">
+      <div id="tl" style="height: 14px; padding: 0 16px; position: relative; cursor: pointer">
+        <div class="track" style="position: absolute; left: 16px; right: 16px; top: 6px; ">
+          <div style="position: absolute; inset: 0; background: #2C2F42; border-radius: 3px"></div>
+          <div style="position: absolute; left: 0; top: 0; bottom: 0; width: 39%; background: #2DD4BF; border-radius: 3px"></div>
+          <div style="position: absolute; left: calc(39% - 7px); top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: #2DD4BF; " class="knob" data-x=""></div>
+        </div>
+      </div>
+      <div style="height: 56px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between">
+        <div style="display: flex; align-items: center; gap: 2px">
+          <button class="b" aria-label="Previous (P)" title="Previous (P)" data-act="prev" style="width: 44px; height: 44px">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 5v14l-10-7z" fill="currentColor"></path><path d="M6 5v14"></path></svg>
+          </button>
+          <button class="b" aria-label="Play/Pause (Space)" title="Play/Pause (Space)" data-act="togglePlay" style="width: 44px; height: 44px; position: relative">
+            <svg class="ico-pause" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="position: absolute"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"></rect></svg>
+            <svg class="ico-play" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="position: absolute"><path d="M8 5v14l11-7z" fill="currentColor"></path></svg>
+          </button>
+          <button class="b" aria-label="Next (N)" title="Next (N)" data-act="next" style="width: 44px; height: 44px">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5v14l10-7z" fill="currentColor"></path><path d="M18 5v14"></path></svg>
+          </button>
+          <button class="b" aria-label="Back 30 s (Shift+←)" title="Back 30 s (Shift+←)" data-act="back30" style="width: 44px; height: 44px; position: relative">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 3v6h6"></path></svg><span style="position: absolute; font-size: 9px; font-weight: 600; top: 17px">30</span>
+          </button>
+          <button class="b" aria-label="Forward 30 s (Shift+→)" title="Forward 30 s (Shift+→)" data-act="fwd30" style="width: 44px; height: 44px; position: relative">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"></path><path d="M21 3v6h-6"></path></svg><span style="position: absolute; font-size: 9px; font-weight: 600; top: 17px">30</span>
+          </button>
+          <div class="vol" style="display: flex; align-items: center">
+            <button class="b" aria-label="Volume (M)" title="Volume (M)" style="width: 44px; height: 44px">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path><path d="M18.5 5.5a9 9 0 0 1 0 13"></path></svg>
+            </button>
+            <div class="vs" style="height: 3px; border-radius: 2px; background: #2C2F42; overflow: hidden"><div style="width: 44.8px; height: 3px; background: #EEF0F6"></div></div>
+          </div>
+          <span style="font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap">16:01 <span style="color: #9A9FB2">/ 41:05</span></span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 2px">
+          <button class="b" aria-label="Playlist (L)" title="Playlist (L)" data-act="togglePanel" style="width: 44px; height: 44px; ">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h12M3 12h12M3 18h8"></path><path d="M17 15v6l4-3z" fill="currentColor"></path></svg>
+          </button>
+          <button class="b" aria-label="Subtitles (J)" title="Subtitles (J)" style="width: 44px; height: 44px">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6M17 10.2a2.2 2.2 0 1 0 0 3.6"></path></svg>
+          </button>
+          <button class="b" aria-label="Settings — speed" title="Settings — speed" data-act="toggleMenu" style="width: 44px; height: 44px; position: relative; ">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="gear"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"></path></svg>
+            <span id="badge" style="position: absolute; top: 4px; right: 1px; height: 15px; padding: 0 4px; border-radius: 4px; background: #2DD4BF; color: #0E0F16; font-size: 9px; font-weight: 700; line-height: 15px; ">1.5×</span>
+          </button>
+          <button class="b" aria-label="Fullscreen (F)" title="Fullscreen (F)" style="width: 44px; height: 44px">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div role="menu" id="menu" aria-label="Playback speed" style="position: absolute; z-index: 5; right: 58px; bottom: 80px; width: 190px; border-radius: 14px; background: #191B25; border: 1px solid #262939; padding: 6px; box-sizing: border-box; display: flex; flex-direction: column; box-shadow: 0 18px 48px rgba(0,0,0,0.5); transform-origin: 85% 100%">
+      <div style="padding: 8px 10px 6px; font-size: 11px; letter-spacing: 0.8px; color: #9A9FB2">PLAYBACK SPEED</div>
+      <div id="speeds" style="display: contents"></div>
+    </div>
+
+    <div id="panel" style="position: absolute; top: 0; right: 0; bottom: 84px; width: 360px; background: rgba(25,27,37,0.97); border-left: 1px solid #262939; border-bottom-left-radius: 14px; display: flex; flex-direction: column; ">
+      <div style="height: 64px; flex-shrink: 0; padding: 0 8px 0 18px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #262939">
+        <div>
+          <div style="font-size: 15px; font-weight: 600">Playlist</div>
+          <div style="font-size: 12px; color: #9A9FB2; margin-top: 2px">ML Course · <span id="pos"></span></div>
+        </div>
+        <button class="b" aria-label="Close playlist (L)" title="Close playlist (L)" data-act="togglePanel" style="width: 40px; height: 40px; color: #9A9FB2"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+      </div>
+      <div style="flex: 1; overflow-y: auto; padding: 6px 8px 10px">
+        <div id="rows"></div>
+      </div>
+      <div style="padding: 10px 18px 12px; border-top: 1px solid #262939; font-size: 11px; color: #9A9FB2">N next · P previous · L close</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const items=[{sec:'SECTION 1 · FOUNDATIONS'},{n:'01',t:'01 Intro to ML.mp4',d:'12:40',done:1},{n:'02',t:'02 Linear Regression.mp4',d:'24:05',done:1},{n:'03',t:'03 Gradient Descent.mp4',d:'31:22',done:1},{sec:'SECTION 2 · NEURAL NETWORKS'},{n:'31',t:'31 Perceptron.mp4',d:'18:10',done:1},{n:'32',t:'32 Activation Functions.mp4',d:'22:47',done:1},{n:'33',t:'33 NN Backpropagation.mp4',d:'41:05',pct:39},{n:'34',t:'34 Training Tips.mp4',d:'27:30'},{n:'35',t:'35 Regularization.mp4',d:'29:12'}];
+const vids=items.filter(x=>!x.sec);
+const st={ui:true,menu:false,panel:true,playing:true,over:false,speed:'1.5',cur:5};
+const $=id=>document.getElementById(id);
+let timer,btimer;
+const locked=()=>st.menu||st.panel||!st.playing||st.over;
+function arm(){clearTimeout(timer);timer=setTimeout(()=>{if(!locked()){st.ui=false;render()}},2500)}
+function poke(){if(!st.ui){st.ui=true;render()}arm()}
+function flash(id){clearTimeout(btimer);['bBack','bFwd'].forEach(b=>$(b).classList.toggle('show',b===id));btimer=setTimeout(()=>{$('bBack').classList.remove('show');$('bFwd').classList.remove('show')},550)}
+function render(){
+  $('overlay').classList.toggle('off',!st.ui);$('video').classList.toggle('nocursor',!st.ui);
+  $('menu').classList.toggle('open',st.menu);$('panel').classList.toggle('open',st.panel);
+  document.querySelector('[data-act=toggleMenu]').classList.toggle('on',st.menu);
+  document.querySelector('.ctrl-panel').classList.toggle('on',st.panel);
+  document.querySelector('[data-act=togglePlay]').classList.toggle('paused',!st.playing);
+  $('badge').textContent=st.speed==='Normal'?'':st.speed+'×';$('badge').classList.toggle('hide',st.speed==='Normal');
+  $('hdr').textContent=vids[st.cur].t+' · '+(st.cur+1)+' / '+vids.length;$('pos').textContent=(st.cur+1)+' / '+vids.length;
+  $('speeds').innerHTML=['0.25','0.5','0.75','Normal','1.25','1.5','1.75','2','2.5','3','4'].map(v=>{const on=v===st.speed;return `<button class="mi" data-speed="${v}" style="height:32px;padding:0 10px;border-radius:8px;justify-content:flex-start;gap:8px;font-size:13px;color:${on?'#2DD4BF':'#EEF0F6'};background:${on?'#22253A':'transparent'}"><span style="width:15px;display:inline-flex;opacity:${on?1:0}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span>${v==='Normal'?v:v+'×'}</button>`}).join('');
+  let vi=-1;
+  $('rows').innerHTML=items.map(x=>{if(x.sec)return `<div style="padding:12px 10px 6px;font-size:11px;letter-spacing:.8px;color:#9A9FB2">${x.sec}</div>`;vi++;const on=vi===st.cur;const meta=x.done?'Watched · '+x.d:(x.pct?x.d+' · '+x.pct+'%':x.d);
+    return `<button class="row" data-row="${vi}" style="width:100%;height:52px;padding:0 10px;border-radius:10px;justify-content:flex-start;gap:12px;text-align:left;background:${on?'#22253A':'transparent'}"><span style="width:26px;flex-shrink:0;font-size:12px;color:${on?'#2DD4BF':'#9A9FB2'};display:inline-flex;justify-content:center">${on?'▶':x.n}</span><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font-size:13px;font-weight:${on?600:400};color:${on?'#2DD4BF':(x.done?'#9A9FB2':'#EEF0F6')};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.t.replace('.mp4','').replace(/^\d+\s+/,'')}</span><span style="font-size:11px;color:#9A9FB2">${meta}</span></span><span style="width:36px;height:3px;border-radius:2px;background:#2C2F42;flex-shrink:0;opacity:${x.pct?1:0}"><span style="display:block;width:${x.pct||0}%;height:3px;border-radius:2px;background:#2DD4BF"></span></span></button>`}).join('');
+}
+document.querySelectorAll('[data-act=togglePanel]')[0].classList.add('ctrl-panel');
+$('video').addEventListener('mousemove',poke);
+$('video').addEventListener('mouseleave',()=>{clearTimeout(timer);if(!locked()){st.ui=false;render()}});
+$('overlay').addEventListener('mouseenter',()=>{st.over=true});
+$('overlay').addEventListener('mouseleave',()=>{st.over=false;arm()});
+document.addEventListener('click',e=>{const a=e.target.closest('[data-act]'),s=e.target.closest('[data-speed]'),r=e.target.closest('[data-row]');
+  if(s){st.speed=s.dataset.speed;st.menu=false}
+  else if(r){st.cur=+r.dataset.row}
+  else if(a){const k=a.dataset.act;
+    if(k==='togglePlay')st.playing=!st.playing;if(k==='toggleMenu')st.menu=!st.menu;if(k==='togglePanel')st.panel=!st.panel;
+    if(k==='back30')flash('bBack');if(k==='fwd30')flash('bFwd');
+    if(k==='next')st.cur=Math.min(vids.length-1,st.cur+1);if(k==='prev')st.cur=Math.max(0,st.cur-1);}
+  else return;
+  render();arm()});
+render();arm();
+</script>
+</body>
+</html>

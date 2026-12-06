@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Build output (rebuild with: .venv\Scripts\pyinstaller hplayer.spec --noconfirm)
+build/
+dist/
+installer/Output/
+
+# Large binary: libmpv-2.dll (mpv-dev-x86_64 from shinchiro/mpv-winbuild-cmake, see README)
+vendor/
+
+# Generated test media (regenerate with: python scripts/make_test_media.py)
+test_media/
+
+# Generated screenshots and frame sequences (regenerate with scripts/capture_*.py)
+design/captures/
+design/motion/
+spikes/*.png
+
+# Local / editor
+*.log
+.vscode/
+.idea/
+Thumbs.db

@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>7enaish Player — Audio mode (waveform)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&amp;family=Noto+Naskh+Arabic:wght@600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2DD4BF}a:hover{color:#5EEAD4}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+html{background:#05060A}
+body{display:flex;flex-direction:column;align-items:center;padding:8px 0 0;font-family:Sora,system-ui,sans-serif;color:#EEF0F6}
+/* state switcher: OUTSIDE the window frame (review aid only, not part of the app) */
+#switcher{white-space:nowrap;height:32px;margin-bottom:8px;display:flex;align-items:center;gap:6px;font-size:12px;color:#9A9FB2}
+#switcher button{white-space:nowrap;height:28px;padding:0 12px;border-radius:14px;background:#191B25;border:1px solid #262939;font-size:12px;font-weight:500;color:#EEF0F6}
+#switcher button:hover{background:#22253A}
+#switcher button.on{background:#22253A;color:#2DD4BF;border-color:rgba(45,212,191,.4)}
+#frame{display:flex;flex-direction:column;background:#0E0F16;overflow:hidden;width:1280px;height:800px;flex-shrink:0}
+#frame.narrow{width:640px;height:360px}
+.ibtn{width:44px;height:44px;border-radius:10px;position:relative;transition:background .1s}
+.ibtn:hover{background:rgba(255,255,255,.10)}
+.ibtn:active{transform:scale(.92)}
+#area{flex:1;margin:0 16px 16px;position:relative;border-radius:18px;overflow:hidden;background:#000}
+/* ---- stage: title block + waveform (never hides) ---- */
+#block{position:absolute;top:96px;left:64px;right:64px;display:flex;align-items:center;gap:20px;opacity:1;transition:opacity .22s cubic-bezier(.2,0,0,1),transform .22s cubic-bezier(.2,0,0,1)}
+#block.hidden{opacity:0;transform:translateY(8px)}
+#cover{width:96px;height:96px;border-radius:14px;flex-shrink:0;overflow:hidden;border:1px solid #262939;box-sizing:border-box;background:#191B25;display:flex;align-items:center;justify-content:center}
+#cover svg.art{width:100%;height:100%;display:block}
+#cover.none .art{display:none}
+#cover .note{display:none;color:#9A9FB2}
+#cover.none .note{display:block}
+#texts{min-width:0;flex:1;display:flex;flex-direction:column;gap:6px}
+#title{font-size:26px;line-height:32px;font-weight:600;color:#EEF0F6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:Sora,'Noto Naskh Arabic',system-ui,sans-serif}
+#sub{font-size:15px;line-height:20px;font-weight:400;color:#9A9FB2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:Sora,'Noto Naskh Arabic',system-ui,sans-serif}
+#block[dir=rtl] #title{font-size:29px}
+#frame.narrow #block{top:60px;left:24px;right:24px;gap:14px}
+#frame.narrow #cover{width:56px;height:56px;border-radius:10px}
+#frame.narrow #cover .note{width:24px;height:24px}
+#frame.narrow #title{font-size:16px;line-height:22px}
+#frame.narrow #block[dir=rtl] #title{font-size:18px}
+#frame.narrow #sub{font-size:12px;line-height:16px}
+#frame.narrow #texts{gap:2px}
+#wave{position:absolute;display:block;cursor:pointer}
+#wave.drag{cursor:ew-resize}
+#tip{position:absolute;height:26px;padding:0 10px;border-radius:8px;background:#191B25;border:1px solid #262939;box-sizing:border-box;font-size:12px;font-weight:600;line-height:24px;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;transition:opacity .1s;opacity:0}
+/* ---- overlay (as player-overlay.html) ---- */
+#overlay{position:absolute;left:0;right:0;bottom:0;padding-top:48px;background:linear-gradient(to bottom,rgba(0,0,0,0) 0%,rgba(0,0,0,.72) 100%);display:flex;flex-direction:column}
+#note{position:absolute;right:16px;bottom:100%;margin-bottom:8px;font-size:11px;color:#9A9FB2;opacity:.0}
+</style>
+</head>
+<body>
+<div id="switcher">
+  <span>State:</span>
+  <button data-s="ready" class="on">ready</button>
+  <button data-s="computing">computing (flat → grow-in)</button>
+  <button data-s="nocover">no cover</button>
+  <button data-s="arabic">long Arabic title</button>
+  <button data-s="narrow">640 px width</button>
+  <span style="margin-left:10px">hover or drag the waveform · Play/Pause button toggles the live pulse · pulse loudness is simulated here</span>
+</div>
+
+<div id="frame" style="color:#EEF0F6;font-family:Sora,system-ui,sans-serif">
+  <header style="height:52px;flex-shrink:0;display:flex;align-items:center;gap:20px;padding:0 24px">
+    <span style="font-weight:600;font-size:15px;white-space:nowrap"><span style="color:#2DD4BF">7</span>enaish <span style="font-weight:400;color:#9A9FB2">Player</span></span>
+    <nav style="display:flex;gap:2px;font-size:13px;color:#9A9FB2">
+      <button style="height:32px;padding:0 12px;border-radius:16px">File</button>
+      <button style="height:32px;padding:0 12px;border-radius:16px">Playback</button>
+      <button style="height:32px;padding:0 12px;border-radius:16px">Settings</button>
+    </nav>
+    <div style="flex:1"></div>
+    <div id="hdrname" style="font-size:13px;color:#9A9FB2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">Midnight Drive — Neon Harbour.flac</div>
+  </header>
+
+  <div id="area">
+    <div id="block">
+      <div id="cover">
+        <svg class="art" viewBox="0 0 96 96" aria-hidden="true">
+          <defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2DD4BF"/><stop offset=".55" stop-color="#3B5BDB"/><stop offset="1" stop-color="#7C3AED"/></linearGradient></defs>
+          <rect width="96" height="96" fill="url(#g1)"/>
+          <circle cx="68" cy="30" r="20" fill="#F2A65A" opacity=".85"/>
+          <path d="M0 70 Q24 54 48 66 T96 58 V96 H0Z" fill="#0E0F16" opacity=".55"/>
+          <path d="M0 80 Q30 68 56 78 T96 74 V96 H0Z" fill="#0E0F16" opacity=".8"/>
+        </svg>
+        <svg class="note" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+      </div>
+      <div id="texts"><div id="title">Midnight Drive</div><div id="sub">Neon Harbour · After Hours</div></div>
+    </div>
+
+    <canvas id="wave"></canvas>
+    <div id="tip">3:50</div>
+
+    <div id="overlay">
+      <div style="height:14px;padding:0 16px;position:relative">
+        <div style="position:absolute;left:16px;right:16px;top:6px;height:3px">
+          <div style="position:absolute;inset:0;background:#2C2F42;border-radius:2px"></div>
+          <div id="tlfill" style="position:absolute;left:0;width:38%;height:3px;background:#2DD4BF;border-radius:2px"></div>
+          <div id="tlknob" style="position:absolute;left:calc(38% - 6px);top:-4.5px;width:12px;height:12px;border-radius:50%;background:#2DD4BF"></div>
+        </div>
+      </div>
+      <div style="height:56px;padding:0 12px;display:flex;align-items:center;justify-content:space-between;color:#EEF0F6">
+        <div style="display:flex;align-items:center;gap:2px">
+          <button id="pp" class="ibtn" aria-label="Pause (Space)" title="Pause (Space)"><svg id="ppicon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"></rect></svg></button>
+          <button class="ibtn" aria-label="Back 5 s" title="Back 5 s"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 3v6h6"></path></svg><span style="position:absolute;font-size:9px;font-weight:600;top:17px">5</span></button>
+          <button class="ibtn" aria-label="Forward 5 s" title="Forward 5 s"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"></path><path d="M21 3v6h-6"></path></svg><span style="position:absolute;font-size:9px;font-weight:600;top:17px">5</span></button>
+          <div style="display:flex;align-items:center"><button class="ibtn" aria-label="Volume (M)" title="Volume (M)"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path><path d="M18.5 5.5a9 9 0 0 1 0 13"></path></svg></button><div style="width:64px;height:3px;border-radius:2px;background:#2C2F42;margin-right:10px"><div style="width:70%;height:3px;border-radius:2px;background:#EEF0F6"></div></div></div>
+          <span id="timelabel" style="font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap">2:21 <span style="color:#9A9FB2">/ 6:12</span></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px">
+          <button class="ibtn" aria-label="Subtitles (J), none in this file" title="Subtitles (J)" style="opacity:.45;cursor:default"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6M17 10.2a2.2 2.2 0 1 0 0 3.6"></path></svg></button>
+          <button class="ibtn" aria-label="Settings" title="Settings"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg></button>
+          <button class="ibtn" aria-label="Fullscreen (F)" title="Fullscreen (F)"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  // ---------- tokens (spec section 2) ----------
+  var ACCENT='45,212,191', MUTED='154,159,178', TRACK='#2C2F42', TEXT='238,240,246';
+  var DUR=372;                       // demo track: 6:12
+  var BAR=3, GAP=2, PITCH=BAR+GAP;   // the rule: 3 px bars, 2 px gaps, never thinner or fatter
+  var MINHALF=1.5;                   // flat line = 3 px tall bars
+  var PULSE_R=6, PULSE_MAX=0.12;
+  var GROW_MS=300, STAGGER_MS=300;   // new: per-bar grow time and total stagger across the width
+
+  // ---------- 2000 synthetic normalized peaks ----------
+  var PEAKS=new Float32Array(2000);
+  (function(){
+    var s=7; function rnd(){ s=(s*16807)%2147483647; return s/2147483647; }
+    var max=0;
+    for(var i=0;i<2000;i++){
+      var x=i/2000, sec=Math.floor(x*12);
+      var base=[.35,.55,.72,.6,.85,.78,.5,.9,.95,.7,.55,.3][sec];
+      var v=base*(.55+.45*rnd())*(.8+.2*Math.sin(i*.35));
+      if(x<.012) v*=x/.012; if(x>.985) v*=(1-x)/.015;
+      PEAKS[i]=v; if(v>max) max=v;
+    }
+    for(var j=0;j<2000;j++) PEAKS[j]/=max;
+  })();
+
+  var frame=document.getElementById('frame'), area=document.getElementById('area'),
+      cv=document.getElementById('wave'), ctx=cv.getContext('2d'), tip=document.getElementById('tip'),
+      block=document.getElementById('block'), cover=document.getElementById('cover'),
+      titleEl=document.getElementById('title'), subEl=document.getElementById('sub'),
+      hdr=document.getElementById('hdrname'), tlfill=document.getElementById('tlfill'),
+      tlknob=document.getElementById('tlknob'), tl=document.getElementById('timelabel');
+  var W=0,H=0,bars=0,x0=0,amps=[];
+  var state={pos:0.38,playing:true,computing:false,growStart:0,hoverX:null,drag:false,pulse:0,hoverFix:true,
+             hov:[]};
+
+  function fmt(t){ t=Math.max(0,Math.round(t)); var m=Math.floor(t/60), s=t%60; return m+':'+(s<10?'0':'')+s; }
+
+  function layout(){
+    var compact=frame.classList.contains('narrow');
+    var ar=area.getBoundingClientRect(), aw=ar.width, ah=ar.height;
+    var side=compact?24:64;
+    var br=block.getBoundingClientRect();
+    var blockBottom=br.bottom-ar.top, tlTop=ah-70;
+    var hh=Math.max(72,Math.min(compact?ah*.30:ah*.30,220)); hh=Math.round(hh);
+    var centre=(blockBottom+tlTop)/2;
+    W=Math.round(aw-2*side); H=hh;
+    cv.style.left=side+'px'; cv.style.top=Math.round(centre-H/2)+'px';
+    cv.style.width=W+'px'; cv.style.height=H+'px';
+    var dpr=window.devicePixelRatio||1;
+    cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr);
+    bars=Math.floor((W+GAP)/PITCH);
+    x0=Math.round((W-(bars*PITCH-GAP))/2);
+    // resample: max of each bucket of the 2000 peaks, mild gamma so quiet passages stay visible
+    amps=[];
+    for(var i=0;i<bars;i++){
+      var a=Math.floor(i*2000/bars), b=Math.max(a+1,Math.floor((i+1)*2000/bars)), m=0;
+      for(var k=a;k<b;k++) if(PEAKS[k]>m) m=PEAKS[k];
+      amps.push(Math.pow(m,.8));
+    }
+    state.cx=cv.getBoundingClientRect(); // cached for the hover geometry
+  }
+
+  function easeEnter(t){ // cubic-bezier(0.2,0,0,1) solved numerically
+    var lo=0,hi=1,x;
+    for(var i=0;i<18;i++){ x=(lo+hi)/2; var bx=3*(1-x)*(1-x)*x*.2+3*(1-x)*x*x*0+x*x*x; if(bx<t) lo=x; else hi=x; }
+    x=(lo+hi)/2; return 3*(1-x)*(1-x)*x*0+3*(1-x)*x*x*1+x*x*x;
+  }
+  function roundRect(c,x,y,w,h,r){ c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r); c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath(); c.fill(); }
+
+  var lastT=performance.now(), loud=0;
+  function frameFn(now){
+    var dt=Math.min(64,now-lastT); lastT=now;
+    if(state.playing && !state.computing && !state.drag){
+      state.pos=Math.min(1,state.pos+dt/1000/DUR*0.4);   // slow advance (demo only)
+      if(state.pos>=1) state.pos=0.38;
+    }
+    // loudness: envelope at the playhead, plus a simulated beat so the pulse is visible in a 6 s preview
+    var env=PEAKS[Math.min(1999,Math.floor(state.pos*2000))];
+    var target=(state.playing&&!state.computing&&!state.drag)?Math.min(1,env*(0.55+0.45*Math.abs(Math.sin(now/260)))):0;
+    var tau=target>state.pulse?40:220;                    // attack 40 ms, release 220 ms (one-pole)
+    state.pulse+=(target-state.pulse)*(1-Math.exp(-dt/tau));
+    draw(now);
+    tlfill.style.width=(state.pos*100)+'%'; tlknob.style.left='calc('+(state.pos*100)+'% - 6px)';
+    tl.innerHTML=fmt(state.pos*DUR)+' <span style="color:#9A9FB2">/ '+fmt(DUR)+'</span>';
+    requestAnimationFrame(frameFn);
+  }
+
+  function draw(now){
+    var dpr=window.devicePixelRatio||1;
+    ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
+    var playX=x0+state.pos*(bars*PITCH-GAP);
+    var hx=state.hoverX;
+    var lo=null,hi=null;
+    if(hx!==null){ lo=Math.min(playX,hx); hi=Math.max(playX,hx); }
+    var cy=H/2, hovBar=hx!==null?Math.max(0,Math.min(bars-1,Math.floor((hx-x0)/PITCH))):-1;
+    for(var i=0;i<bars;i++){
+      var x=x0+i*PITCH, cxm=x+BAR/2;
+      var g=1;
+      if(state.growStart){
+        var d=(now-state.growStart)-(i/bars)*STAGGER_MS;
+        g=d<=0?0:Math.min(1,d/GROW_MS); g=easeEnter(g);
+      } else if(state.computing) g=0;
+      var half=Math.max(MINHALF,amps[i]*(H/2)*g);
+      var dd=Math.abs(cxm-playX)/PITCH;
+      if(state.pulse>0.002 && dd<=PULSE_R+1){
+        var w=.5+.5*Math.cos(Math.PI*dd/(PULSE_R+1));
+        half=Math.min(H/2,half*(1+PULSE_MAX*state.pulse*w));
+      }
+      var inRange=hx!==null&&cxm>=lo&&cxm<=hi, isPlayed=cxm<=playX;
+      var un,pl;
+      if(state.computing && !state.growStart){ un=pl='#2C2F42'; }
+      else{
+        un=inRange?'rgba('+MUTED+',.75)':'rgba('+MUTED+',.40)';
+        pl=inRange?'rgba('+ACCENT+',.55)':'rgba('+ACCENT+',1)';
+        if(i===hovBar&&hx!==null){ un=pl='rgba('+TEXT+',.92)'; }
+      }
+      if(x+BAR<=playX){ ctx.fillStyle=pl; roundRect(ctx,x,cy-half,BAR,half*2,1.5); }
+      else if(x>=playX){ ctx.fillStyle=un; roundRect(ctx,x,cy-half,BAR,half*2,1.5); }
+      else{ // the playhead edge passes through this bar: accent to the left of it, muted to the right
+        ctx.save(); ctx.beginPath(); ctx.rect(x,0,playX-x,H); ctx.clip(); ctx.fillStyle=pl; roundRect(ctx,x,cy-half,BAR,half*2,1.5); ctx.restore();
+        ctx.save(); ctx.beginPath(); ctx.rect(playX,0,x+BAR-playX,H); ctx.clip(); ctx.fillStyle=un; roundRect(ctx,x,cy-half,BAR,half*2,1.5); ctx.restore();
+      }
+    }
+    if(state.growStart && now-state.growStart>GROW_MS+STAGGER_MS+30) state.growStart=0;
+    updateTip();
+  }
+
+  function updateTip(){
+    var hx=state.hoverX;
+    if(hx===null){ tip.style.opacity=0; return; }
+    var t=Math.max(0,Math.min(1,(hx-x0)/(bars*PITCH-GAP)))*DUR;
+    tip.textContent=fmt(t);
+    var ar=area.getBoundingClientRect(), cr=cv.getBoundingClientRect();
+    var tw=tip.offsetWidth, left=(cr.left-ar.left)+hx-tw/2;
+    left=Math.max(8,Math.min(ar.width-tw-8,left));
+    tip.style.left=left+'px';
+    tip.style.top=(cr.top-ar.top-34)+'px';
+    tip.style.opacity=1;
+  }
+
+  // ---------- interaction: hover, click-to-seek, drag-to-scrub ----------
+  function xOf(e){ var r=cv.getBoundingClientRect(); return e.clientX-r.left; }
+  function seekTo(x){ state.pos=Math.max(0,Math.min(1,(x-x0)/(bars*PITCH-GAP))); }
+  cv.addEventListener('mousemove',function(e){ state.hoverFix=false; state.hoverX=xOf(e); if(state.drag) seekTo(state.hoverX); });
+  cv.addEventListener('mouseleave',function(){ if(!state.drag) state.hoverX=null; });
+  cv.addEventListener('mousedown',function(e){ state.drag=true; cv.classList.add('drag'); state.hoverX=xOf(e); seekTo(state.hoverX); e.preventDefault(); });
+  window.addEventListener('mouseup',function(){ if(state.drag){ state.drag=false; cv.classList.remove('drag'); } });
+  window.addEventListener('mousemove',function(e){ if(state.drag){ var x=xOf(e); state.hoverX=Math.max(0,Math.min(W,x)); seekTo(x); } });
+  document.getElementById('pp').addEventListener('click',function(){
+    state.playing=!state.playing;
+    document.getElementById('ppicon').innerHTML=state.playing
+      ?'<rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"></rect>'
+      :'<path d="M7 4.5v15l12-7.5z" fill="currentColor"></path>';
+  });
+
+  // ---------- states ----------
+  var TITLE_LATIN='Midnight Drive', SUB_LATIN='Neon Harbour · After Hours';
+  function setHover(){ // fixed hover for screenshots: at 62 % of the width
+    state.hoverX=x0+0.62*(bars*PITCH-GAP);
+  }
+  function apply(s){
+    var btns=document.querySelectorAll('#switcher button'); for(var i=0;i<btns.length;i++) btns[i].classList.toggle('on',btns[i].dataset.s===s);
+    frame.classList.toggle('narrow',s==='narrow');
+    block.dir='ltr'; cover.classList.remove('none');
+    titleEl.textContent=TITLE_LATIN; subEl.textContent=SUB_LATIN; subEl.style.display='';
+    hdr.textContent='Midnight Drive — Neon Harbour.flac';
+    state.computing=false; state.growStart=0;
+    if(s==='nocover'){ cover.classList.add('none'); }
+    if(s==='arabic'){
+      block.dir='rtl';
+      titleEl.textContent='رحلة الغروب على ضفاف النيل — الجزء الثاني من الألبوم الكامل للفنانة';
+      subEl.textContent='فيروز · أجمل ما غنّت';
+      hdr.textContent='رحلة الغروب — فيروز.mp3';
+    }
+    state.pos=0.38; state.pulse=0;
+    block.classList.add('hidden'); void block.offsetWidth; block.classList.remove('hidden'); // cover/title fade-in
+    layout();
+    if(s==='computing'||location.hash==='#flat'){
+      state.computing=true; state.hoverX=null;
+      if(location.hash!=='#flat') setTimeout(function(){ state.computing=false; state.growStart=performance.now(); setHover(); },1600);
+    } else { state.growStart=performance.now(); setHover(); }
+  }
+  var btns=document.querySelectorAll('#switcher button');
+  for(var i=0;i<btns.length;i++) btns[i].addEventListener('click',function(){ apply(this.dataset.s); });
+  window.addEventListener('resize',function(){ layout(); });
+  var initial=(location.hash||'').replace('#','');
+  if(['ready','computing','nocover','arabic','narrow'].indexOf(initial)<0) initial='ready';
+  function boot(){ apply(initial); if(initial==='ready'||initial==='nocover'||initial==='arabic'||initial==='narrow'){ state.growStart=0; } requestAnimationFrame(frameFn); }
+  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(boot); else boot();
+})();
+</script>
+</body>
+</html>

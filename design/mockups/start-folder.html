@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>7enaish Player — Start screen with a folder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&amp;family=Noto+Naskh+Arabic:wght@600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2DD4BF}a:hover{color:#5EEAD4}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+</style>
+<style>html{background:#05060A} body{display:flex;justify-content:center;padding:24px 0}</style>
+</head>
+<body>
+<div style="width: 1280px; height: 800px; display: flex; flex-direction: column; background: #0E0F16; color: #EEF0F6; font-family: Sora, system-ui, sans-serif; overflow: hidden">
+  <header style="height: 52px; flex-shrink: 0; display: flex; align-items: center; gap: 20px; padding: 0 24px">
+    <span style="font-weight: 600; font-size: 15px"><span style="color: #2DD4BF">7</span>enaish <span style="font-weight: 400; color: #9A9FB2">Player</span></span>
+    <nav style="display: flex; gap: 2px; font-size: 13px; color: #9A9FB2">
+      <button style="height: 32px; padding: 0 12px; border-radius: 16px">File</button>
+      <button style="height: 32px; padding: 0 12px; border-radius: 16px">Playback</button>
+      <button style="height: 32px; padding: 0 12px; border-radius: 16px">Settings</button>
+    </nav>
+    <div style="flex: 1"></div>
+    <div style="font-size: 13px; color: #9A9FB2"></div>
+  </header>
+
+  <main style="flex: 1; padding: 28px 40px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px">
+    <div style="display: flex; align-items: flex-end; justify-content: space-between">
+      <h1 style="margin: 0; font-size: 26px; font-weight: 600">Continue watching</h1>
+      <button style="height: 40px; padding: 0 18px; gap: 8px; border-radius: 20px; background: #2DD4BF; color: #0E0F16; font-size: 13px; font-weight: 600"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Open file</button>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px">
+      <div style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+        <a href="playlist-motion.html" aria-label="Continue ML Course playlist" style="display: block; position: relative; aspect-ratio: 16 / 9">
+          <div style="position: absolute; left: 16px; right: 16px; top: -10px; height: 100%; border-radius: 12px; background: #1E2131"></div>
+          <div style="position: absolute; left: 8px; right: 8px; top: -5px; height: 100%; border-radius: 13px; background: #272A3D"></div>
+          <div style="position: absolute; inset: 0; border-radius: 14px; overflow: hidden; background: #000">
+            <svg width="100%" height="100%" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="display: block"><rect width="320" height="180" fill="#1E2A3A"></rect><rect y="84" width="320" height="96" fill="#26344A"></rect><circle cx="220" cy="70" r="16" fill="#C9875A" opacity="0.6"></circle><polygon points="0,118 45,84 82,109 130,70 175,106 215,81 260,112 320,87 320,180 0,180" fill="#141A26"></polygon><polygon points="0,146 60,120 118,140 172,118 232,143 288,123 320,134 320,180 0,180" fill="#0D111A"></polygon></svg>
+            <span style="position: absolute; right: 8px; bottom: 12px; height: 24px; padding: 0 9px; border-radius: 12px; background: rgba(14,15,22,0.85); display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h12M3 12h12M3 18h8"></path><path d="M17 15v6l4-3z" fill="currentColor"></path></svg>8 videos</span>
+            <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.18)"><div style="width: 62%; height: 4px; background: #2DD4BF"></div></div>
+          </div>
+        </a>
+        <div style="display: flex; align-items: flex-start; gap: 8px">
+          <div style="flex: 1; min-width: 0">
+            <div style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">ML Course</div>
+            <div style="font-size: 12px; color: #9A9FB2; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">6 / 8 · Next up: 33 NN Backpropagation</div>
+          </div>
+          <button aria-label="Remove from list" title="Remove from list" style="width: 32px; height: 32px; border-radius: 16px; color: #9A9FB2; flex-shrink: 0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+        <a href="player-overlay.html" aria-label="Continue Night Market" style="display: block; position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #000">
+          <svg width="100%" height="100%" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="display: block"><rect width="320" height="180" fill="#2A1E2E"></rect><rect y="84" width="320" height="96" fill="#3A2840"></rect><circle cx="220" cy="70" r="16" fill="#E0A96D" opacity="0.6"></circle><polygon points="0,118 45,84 82,109 130,70 175,106 215,81 260,112 320,87 320,180 0,180" fill="#22182A"></polygon><polygon points="0,146 60,120 118,140 172,118 232,143 288,123 320,134 320,180 0,180" fill="#150F1C"></polygon></svg>
+          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.18)"><div style="width: 55%; height: 4px; background: #2DD4BF"></div></div>
+        </a>
+        <div style="display: flex; align-items: flex-start; gap: 8px">
+          <div style="flex: 1; min-width: 0">
+            <div style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Night Market</div>
+            <div style="font-size: 12px; color: #9A9FB2; margin-top: 3px">52 min left · Yesterday</div>
+          </div>
+          <button aria-label="Remove from list" title="Remove from list" style="width: 32px; height: 32px; border-radius: 16px; color: #9A9FB2; flex-shrink: 0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+        <a href="player-overlay.html" aria-label="Continue Deep Water — Lecture 4" style="display: block; position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #000">
+          <svg width="100%" height="100%" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="display: block"><rect width="320" height="180" fill="#16302B"></rect><rect y="84" width="320" height="96" fill="#1E3F38"></rect><circle cx="220" cy="70" r="16" fill="#D9C27A" opacity="0.6"></circle><polygon points="0,118 45,84 82,109 130,70 175,106 215,81 260,112 320,87 320,180 0,180" fill="#11251F"></polygon><polygon points="0,146 60,120 118,140 172,118 232,143 288,123 320,134 320,180 0,180" fill="#0A1814"></polygon></svg>
+          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.18)"><div style="width: 82%; height: 4px; background: #2DD4BF"></div></div>
+        </a>
+        <div style="display: flex; align-items: flex-start; gap: 8px">
+          <div style="flex: 1; min-width: 0">
+            <div style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Deep Water — Lecture 4</div>
+            <div style="font-size: 12px; color: #9A9FB2; margin-top: 3px">18 min left · 2026-12-01</div>
+          </div>
+          <button aria-label="Remove from list" title="Remove from list" style="width: 32px; height: 32px; border-radius: 16px; color: #9A9FB2; flex-shrink: 0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+        <a href="player-overlay.html" aria-label="Continue City of Glass" style="display: block; position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #000">
+          <svg width="100%" height="100%" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="display: block"><rect width="320" height="180" fill="#2B2620"></rect><rect y="84" width="320" height="96" fill="#3A332A"></rect><circle cx="220" cy="70" r="16" fill="#9FB7D9" opacity="0.6"></circle><polygon points="0,118 45,84 82,109 130,70 175,106 215,81 260,112 320,87 320,180 0,180" fill="#211D18"></polygon><polygon points="0,146 60,120 118,140 172,118 232,143 288,123 320,134 320,180 0,180" fill="#15120F"></polygon></svg>
+          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.18)"><div style="width: 12%; height: 4px; background: #2DD4BF"></div></div>
+        </a>
+        <div style="display: flex; align-items: flex-start; gap: 8px">
+          <div style="flex: 1; min-width: 0">
+            <div style="font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">City of Glass</div>
+            <div style="font-size: 12px; color: #9A9FB2; margin-top: 3px">1:31 left · 2026-11-28</div>
+          </div>
+          <button aria-label="Remove from list" title="Remove from list" style="width: 32px; height: 32px; border-radius: 16px; color: #9A9FB2; flex-shrink: 0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+        </div>
+      </div>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 8px">
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 600; color: #C9CCD8">Recent</h2>
+        <div style="height: 48px; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-radius: 10px; background: #14151E">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9A9FB2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m10 9 5 3-5 3z"></path></svg>
+          <span style="flex: 1; font-size: 13px">Sunrise Run.mp4</span>
+          <span style="font-size: 12px; color: #9A9FB2">Finished · 2026-11-25</span>
+        </div>
+        <div style="height: 48px; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-radius: 10px; background: #14151E">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9A9FB2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m10 9 5 3-5 3z"></path></svg>
+          <span style="flex: 1; font-size: 13px">Deep Water — Lecture 3.mkv</span>
+          <span style="font-size: 12px; color: #9A9FB2">Finished · 2026-11-24</span>
+        </div>
+        <div style="height: 48px; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-radius: 10px; background: #14151E">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9A9FB2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m10 9 5 3-5 3z"></path></svg>
+          <span style="flex: 1; font-size: 13px">Old Harbor.mkv</span>
+          <span style="font-size: 12px; color: #F2A65A">File not found</span>
+        </div>
+      </div>
+      <div style="border: 1.5px dashed #2C2F42; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #9A9FB2; font-size: 13px">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5"></path><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"></path></svg>
+        <span>Drop a video here or press <b style="color: #EEF0F6">Ctrl+O</b></span>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>
