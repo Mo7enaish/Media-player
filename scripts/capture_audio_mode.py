@@ -1,8 +1,11 @@
-"""Audio mode captures (spec 13): design/captures/audio-mode-*.png + compare-audio-mode-*.png (mockup | app | diff).
+"""Audio mode captures (spec 13 / 13.15): design/captures/audio-mode-*.png + compare-audio-mode-*.png (mockup | app | diff).
 
-The REAL MainWindow and engine open a real file from test_media/audio (so the title bar, overlay and window are the
-real ones); the waveform peaks are the mockup's synthetic 2000 peaks, injected through the stage, so the render is
-comparable with design/mockups/audio-mode.html. Tags / cover are set through the stage for the Arabic / no-cover states.
+The REAL MainWindow and engine open a real file from test_media/audio (so the title bar and window are the real ones);
+the waveform peaks are the mockup's synthetic 2000 peaks, injected through the stage, so the render is comparable with
+design/mockups/audio-mode.html. Tags / cover are set through the stage for the Arabic / no-cover states; the demo track
+of the mockup is 0:22 and playing at 68 %, which the capture shows by feeding the stage and the control row the same
+numbers just before the grab. States: ready, computing (flat), nocover, arabic, 640 (narrow, pill 1.5x), speed (1.5x with
+the menu open), fullscreen (1920x1080 layout), plus extra captures without a mockup twin (panel, panel-640, hover).
 
 Run: .venv\\Scripts\\python scripts\\capture_audio_mode.py [--no-mockups]
 """
@@ -81,8 +84,12 @@ def hover_at(win, frac):
     send_move(w, QPoint(int(round(w._ox + x_dev / bl.dpr)), w.height() // 2))
 
 
+MOCK_DUR = 22.0              # the mockup's demo track
+MOCK_POS = 0.68 * MOCK_DUR + 0.04
+
+
 def session(app, name, *, file="cover.mp3", size=(1280, 800), info=None, ready=True, hover=0.62, panel=False,
-            fullscreen=False, pos=0.38):
+            fullscreen=False, fake_fs=False, pos=0.68, speed=None, menu=False, playing=True, mock_time=True):
     motion.driver().forced = False                      # no animation: the final state at once
     tmp = tempfile.mkdtemp()
     win, ctrl, eng, store = app_main.build(os.path.join(tmp, "db.sqlite"), dict(ao="null"), waveforms_dir_override=Path(tmp) / "wf")
@@ -92,6 +99,11 @@ def session(app, name, *, file="cover.mp3", size=(1280, 800), info=None, ready=T
     win.resize(*size)
     win.show()
     pump(app, 0.5)
+    if fake_fs:                                         # the 1920x1080 fullscreen layout of the mockup on any screen
+        win.resize(1920, 1080)
+        win.isFullScreen = lambda: True
+        win._apply_fs_layout()
+        pump(app, 0.3)
     ctrl.open_folder(str(AUDIO)) if panel else ctrl.open(str(AUDIO / file))
     pump(app, 1.2)
     if panel:
@@ -114,6 +126,11 @@ def session(app, name, *, file="cover.mp3", size=(1280, 800), info=None, ready=T
         st.set_peaks(st.key, mockup_peaks())
     st.set_progress(dur * pos, dur, False, 1.0, False, jump=True)
     win.vis.key_pressed()
+    if speed:
+        ctrl.set_speed(speed)
+        pump(app, 0.3)
+        win._dirty = True
+        win._apply_state()
     if panel:
         win.panel.open_panel()
     pump(app, 0.3)
@@ -122,6 +139,14 @@ def session(app, name, *, file="cover.mp3", size=(1280, 800), info=None, ready=T
     elif hover is not None:
         hover_at(win, hover)
     pump(app, 0.2)
+    if menu:
+        win.open_overlay_menu("settings")
+        pump(app, 0.3)
+    if playing:
+        st.row.set_playing(True)                        # the mockup is playing: pause icon
+    if mock_time:
+        st.set_progress(MOCK_POS, MOCK_DUR, False, 1.0, False, jump=True)
+    pump(app, 0.1)
     win.grab().save(str(OUT / f"audio-mode-{name}.png"))
     print(name, win.size().width(), win.size().height(), "stage", st.active, "mode", st.wave.mode, "bars", st.wave.bar_layout().n)
     win.close()
@@ -138,10 +163,12 @@ def render_mockups() -> None:
     src = re.sub(r'<link href="https://fonts.googleapis[^>]*>', css, (ROOT / "design" / "mockups" / "audio-mode.html").read_text(encoding="utf-8"))
     page = tmp / "audio-mode.html"
     page.write_text(src, encoding="utf-8")
-    for state in ("ready", "flat", "nocover", "arabic", "narrow"):
+    sizes = {"fullscreen": "1920,1128"}
+    for state in ("ready", "flat", "nocover", "arabic", "narrow", "speed", "fullscreen"):
         subprocess.run([edge, "--headless", "--disable-gpu", "--allow-file-access-from-files", "--hide-scrollbars",
                         "--virtual-time-budget=4000", f"--screenshot={REF / ('audio-mode-' + state + '.png')}",
-                        "--window-size=1280,848", page.as_uri() + "#" + state], check=True, capture_output=True)
+                        f"--window-size={sizes.get(state, '1280,848')}", page.as_uri() + "#" + state], check=True,
+                       capture_output=True)
         print("mockup", state)
 
 
@@ -180,14 +207,16 @@ def main() -> None:
     session(app, "ready", info=base)
     session(app, "computing", info=base, ready=False, hover=None)
     session(app, "nocover", info=dict(base, has_cover=False, _cover=False))
-    session(app, "arabic", info=dict(base, title=AR_TITLE, artist="\u0641\u064a\u0631\u0648\u0632", album="\u0623\u062c\u0645\u0644 \u0645\u0627 \u063a\u0646\u0651\u062a"))
-    session(app, "640", info=base, size=(640, 360))
+    session(app, "arabic", info=dict(base, title=AR_TITLE, artist="فيروز", album="أجمل ما غنّت"))
+    session(app, "640", info=base, size=(640, 360), speed=1.5)
+    session(app, "speed", info=base, speed=1.5, menu=True)
+    session(app, "fullscreen", info=base, fake_fs=True, size=(1920, 1080))
     session(app, "panel", info=base, panel=True, hover=None)
     session(app, "panel-640", info=base, size=(640, 360), panel=True, hover=None)
     session(app, "hover", info=base, hover=0.31)
-    session(app, "fullscreen", info=base, fullscreen=True, hover=0.4)
     compare([("ready", "ready", (1280, 800)), ("flat", "computing", (1280, 800)), ("nocover", "nocover", (1280, 800)),
-             ("arabic", "arabic", (1280, 800)), ("narrow", "640", (640, 360))])
+             ("arabic", "arabic", (1280, 800)), ("narrow", "640", (640, 360)), ("speed", "speed", (1280, 800)),
+             ("fullscreen", "fullscreen", (1920, 1080))])
     print("done")
 
 
