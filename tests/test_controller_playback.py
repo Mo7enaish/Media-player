@@ -599,3 +599,32 @@ def test_home_start_over_after_silent_resume_forgets_the_position(env):
     env.ctrl.restart_from_zero()
     env.ctrl.stop()
     assert env.saved(p).position == 0.0
+
+
+# ---- ENDED stays observable (QA #11) ----
+def test_ended_survives_the_keep_open_pause(env):
+    """mpv's keep-open pauses right after eof: that pause must not turn ENDED into PAUSED."""
+    p = env.file()
+    env.start(p)
+    env.play_to(3590.0)
+    env.eng.fake_eof()
+    assert env.state == PlayState.ENDED
+    env.eng.fake_paused(True)
+    assert env.state == PlayState.ENDED
+
+
+def test_ended_ends_on_seek_or_play(env):
+    p = env.file()
+    env.start(p)
+    env.eng.fake_eof()
+    env.eng.fake_paused(True)
+    env.ctrl.seek_to(100.0)
+    assert env.state == PlayState.PAUSED
+    env.eng.fake_eof()
+    env.eng.fake_paused(True)
+    env.ctrl.toggle_pause()
+    assert env.state == PlayState.PLAYING
+    env.eng.fake_eof()
+    env.eng.fake_paused(True)
+    env.ctrl.restart_from_zero()
+    assert env.state == PlayState.PAUSED

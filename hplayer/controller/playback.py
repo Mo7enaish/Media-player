@@ -553,6 +553,7 @@ class PlaybackController(QObject):
         if self._can_transport():
             self._forget_saved_position()
             self._wd.reset()
+            self._leave_ended()
             self._position = 0.0
             self._engine.seek_absolute(0.0)
 
@@ -705,7 +706,15 @@ class PlaybackController(QObject):
             return
         self._set_paused(paused)
 
+    def _leave_ended(self) -> None:
+        """A seek / restart after the end: the file is paused at its end position, not ended any more."""
+        if self._state == PlayState.ENDED:
+            self._state = PlayState.PAUSED
+            self._emit_state()
+
     def _set_paused(self, paused: bool) -> None:
+        if paused and self._state == PlayState.ENDED:
+            return                      # mpv keep-open pauses right after eof: the file stays ENDED until a seek / play
         new = PlayState.PAUSED if paused else PlayState.PLAYING
         if self._state == new:
             return
@@ -814,11 +823,13 @@ class PlaybackController(QObject):
     def seek_by(self, s: float) -> None:
         if self._can_transport():
             self._wd.reset()
+            self._leave_ended()
             self._engine.seek_relative(s)
 
     def seek_to(self, s: float) -> None:
         if self._can_transport():
             self._wd.reset()
+            self._leave_ended()
             self._engine.seek_absolute(max(0.0, s))
 
     def frame_step(self) -> None:
@@ -828,6 +839,7 @@ class PlaybackController(QObject):
 
     def frame_back_step(self) -> None:
         if self._can_transport():
+            self._leave_ended()
             self._engine.frame_back_step()
             self._set_paused(True)
 
