@@ -107,22 +107,49 @@ def build(store_path=None, mpv_overrides=None, thumbs_dir_override=None, wavefor
     return window, controller, engine, store
 
 
+# flags (ours and Qt's) that take the NEXT argument as their value: it is consumed, never opened as a file
+VALUE_FLAGS = frozenset({"--selftest", "--selftest-secs", "-platform", "--platform", "-style", "--style", "-stylesheet",
+                         "--stylesheet", "-qwindowgeometry", "-qwindowtitle", "-display", "-geometry", "-session",
+                         "-plugin"})
+
+
 def parse_args(argv: list[str]) -> tuple[list[str], str | None, float]:
-    """(file / folder paths in order, selftest output dir, selftest seconds). Feed it sys.argv (Unicode-safe)."""
+    """(file / folder paths in order, selftest output dir, selftest seconds). Feed it sys.argv (Unicode-safe).
+
+    Unknown `-x` / `--x[=v]` flags are ignored. A flag in VALUE_FLAGS swallows the next argument. The argument after
+    an UNKNOWN flag is ambiguous (its value, or a file?): it counts as a path only if it exists on disk."""
     paths: list[str] = []
     out = None
     secs = 5.0
-    it = iter(argv[1:])
-    for a in it:
-        if a == "--selftest":
-            out = next(it, None)
-        elif a == "--selftest-secs":
-            try:
-                secs = float(next(it, "5"))
-            except ValueError:
-                pass
-        elif not a.startswith("-"):
-            paths.append(a)
+    args = argv[1:]
+    i = 0
+    after_unknown = False
+    while i < len(args):
+        a = args[i]
+        i += 1
+        was_unknown, after_unknown = after_unknown, False
+        if a.startswith("-") and len(a) > 1:
+            name, eq, val = a.partition("=")
+            if name in ("--selftest", "--selftest-secs"):
+                if not eq:
+                    val = args[i] if i < len(args) else None
+                    i += 1 if i < len(args) else 0
+                if name == "--selftest":
+                    out = val
+                else:
+                    try:
+                        secs = float(val if val is not None else "5")
+                    except ValueError:
+                        pass
+            elif name in VALUE_FLAGS:
+                if not eq and i < len(args):
+                    i += 1
+            else:
+                after_unknown = not eq
+            continue
+        if was_unknown and not os.path.exists(a):
+            continue
+        paths.append(a)
     return paths, out, secs
 
 

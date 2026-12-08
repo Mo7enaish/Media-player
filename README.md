@@ -25,7 +25,7 @@ Test media: `.venv\Scripts\python scripts\make_test_media.py` (needs ffmpeg).
 .venv\Scripts\pyinstaller hplayer.spec --noconfirm
 ```
 Result: `dist\7enaishPlayer\7enaishPlayer.exe` (one folder; keep the folder together). The exe carries the Windows version info (ProductName "7enaish Player", CompanyName "Henaish", version from `hplayer.__version__`, written to `packaging\version_info.txt` by `scripts\make_version_info.py` at every build). Smoke test:
-`7enaishPlayer.exe <file> --selftest <outdir> --selftest-secs 4` writes `selftest.png` and `selftest.json` and exits.
+`7enaishPlayer.exe <file> --selftest <outdir> --selftest-secs 4` writes `selftest.png` and `selftest.json` and exits. Unknown `--flags` are ignored; the argument after an unknown flag is opened only if it exists on disk (Qt flags such as `-platform <name>` / `--style <name>` swallow their value).
 
 The app icon (accent "7" on the dark rounded square) lives in `hplayer/assets/icons/app/`; regenerate it with `.venv\Scripts\python scripts\make_icon.py` (needs Pillow for the .ico).
 
