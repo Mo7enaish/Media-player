@@ -559,7 +559,8 @@ class _TextTip(QWidget):
         p.drawRoundedRect(r, theme.TL_TIP_RADIUS, theme.TL_TIP_RADIUS)
         p.setPen(theme.TEXT)
         p.setFont(self._f)
-        opt = QTextOption(Qt.AlignmentFlag.AlignRight if self._rtl else Qt.AlignmentFlag.AlignLeft)
+        opt = QTextOption((Qt.AlignmentFlag.AlignRight if self._rtl else Qt.AlignmentFlag.AlignLeft)
+                          | Qt.AlignmentFlag.AlignAbsolute)
         opt.setTextDirection(Qt.LayoutDirection.RightToLeft if self._rtl else Qt.LayoutDirection.LeftToRight)
         opt.setWrapMode(QTextOption.WrapMode.WordWrap)
         pad = theme.TL_TIP_PAD_X
@@ -914,8 +915,10 @@ class AudioStage(QWidget):
             isz = theme.AUDIO_NOTE_ICON_COMPACT if lay.compact else theme.AUDIO_NOTE_ICON
             paint_icon(p, "music", QRectF(cv.center().x() - isz / 2, cv.center().y() - isz / 2, isz, isz), theme.MUTED)
         ft, fsub = self._font_set(lay.compact, self.rtl)
-        align = Qt.AlignmentFlag.AlignVCenter | (Qt.AlignmentFlag.AlignRight if self.rtl else Qt.AlignmentFlag.AlignLeft)
-        opt = QTextOption(align)
+        # QA #4: the alignment is ABSOLUTE (a logical AlignRight in a right-to-left layout is mirrored back to the left),
+        # so the lines hug the cover side whatever the text direction.
+        edge = Qt.AlignmentFlag.AlignRight if self.rtl else Qt.AlignmentFlag.AlignLeft
+        opt = QTextOption(Qt.AlignmentFlag.AlignVCenter | edge | Qt.AlignmentFlag.AlignAbsolute)
         opt.setTextDirection(Qt.LayoutDirection.RightToLeft if self.rtl else Qt.LayoutDirection.LeftToRight)
         opt.setWrapMode(QTextOption.WrapMode.NoWrap)
         for name, fnt, color, text in (("title", ft, theme.TEXT, self.title), ("sub", fsub, theme.MUTED, self.sub)):

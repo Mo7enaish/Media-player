@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt, Signal
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -311,6 +311,42 @@ def test_title_block_ltr_and_rtl_alignment(env):
     assert r["cover"].right() == env.stage.width() - lay.margin                  # cover moved to the right end
     assert r["title"].right() == r["cover"].left() - 20 and r["sub"].right() == r["title"].right()
     assert env.wave.geometry().left() > 0 and env.stage.layout_now(wave=True).box_x == lay.margin   # the waveform is not mirrored
+
+
+def _ink_box(img: QImage, rect) -> tuple[int, int] | None:
+    """(left, right) pixel columns inside `rect` (stage coordinates) that carry any painted ink."""
+    cols = []
+    for x in range(int(rect.left()), int(rect.right()) + 1):
+        for y in range(int(rect.top()), int(rect.bottom()) + 1):
+            if QColor(img.pixel(x, y)).alpha() > 40 and max(QColor(img.pixel(x, y)).red(), QColor(img.pixel(x, y)).green(),
+                                                            QColor(img.pixel(x, y)).blue()) > 60:
+                cols.append(x)
+                break
+    return (cols[0], cols[-1]) if cols else None
+
+
+@pytest.mark.parametrize("size", [(1280, 800), (640, 360)], ids=["normal", "compact"])
+@pytest.mark.parametrize("long", [False, True], ids=["short", "long"])
+def test_arabic_title_lines_are_right_aligned_next_to_the_cover(env, size, long):
+    """QA #4: in the mirrored block the title / artist lines hug the cover (right-aligned), not the far left."""
+    title = (AR_TITLE_TAG + " ") * (8 if long else 0) + ("" if long else AR_TITLE_TAG)
+    env.win.resize(*size)
+    env.open("a.mp3", dict(INFO, title=title.strip(), artist=AR_TITLE_TAG, album=""))
+    env.stage.relayout()
+    img = env.stage.grab().toImage()
+    r = env.stage.block_rects()
+    for name in ("title", "sub"):
+        box = _ink_box(img, r[name])
+        assert box is not None, name
+        assert abs(box[1] - r[name].right()) <= 6, (name, box, r[name])           # ink ends at the cover side
+        if not long:
+            assert box[0] > r[name].left() + r[name].width() * 0.5, (name, box, r[name])     # a short line is NOT at the far left
+    # and a Latin title still starts at the left of its column
+    env.open("b.mp3", dict(INFO, title="Hello", artist="Band", album=""))
+    img = env.stage.grab().toImage()
+    r = env.stage.block_rects()
+    box = _ink_box(img, r["title"])
+    assert abs(box[0] - r["title"].left()) <= 6
 
 
 def test_no_tags_title_is_file_name_centred_against_cover(env):
