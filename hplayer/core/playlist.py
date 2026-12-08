@@ -39,7 +39,7 @@ class Playlist:
     def name(self) -> str:
         if self.folder is None:
             return "Selection"
-        return os.path.basename(self.folder.rstrip("\/")) or self.folder
+        return os.path.basename(self.folder.rstrip("\\/")) or self.folder
 
     def __len__(self) -> int:
         return len(self._flat)
@@ -131,7 +131,7 @@ def build_selection(paths: list[str]) -> tuple[Playlist, bool]:
             done.add(key(p))
             any_folder = True
             flush()
-            base = os.path.basename(p.rstrip("\/")) or p
+            base = os.path.basename(p.rstrip("\\/")) or p
             for s in scans[key(p)].sections:
                 items = tuple(it for it in s.items if key(it.path) not in placed)
                 placed.update(key(it.path) for it in items)

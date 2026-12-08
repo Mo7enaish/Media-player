@@ -371,7 +371,7 @@ class PlaybackController(QObject):
             self._fsubs = self._store.get_file_subs(self._key)
             self._rescan_sidecars()
         folder = chain[0].folder if chain else (target or "")
-        name = os.path.basename(folder.rstrip("\/")) or folder
+        name = os.path.basename(folder.rstrip("\\/")) or folder
         self._engine.show_osd(f"{OSD_FOLDER_CLEARED}: {name}")
         self._emit_folder_settings()
 
