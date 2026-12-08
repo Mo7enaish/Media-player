@@ -501,3 +501,8 @@ AUDIO_TOP_INSET = (12, 8)
 AUDIO_TOP_GAP = 8
 AUDIO_MENU_GAP = 8                                # speed menu above the gear
 AUDIO_MENU_INSET = 8                              # ... and kept this far inside the stage
+
+# Adjust popup back button (§12.2: "‹" left of the title returns to the subtitle menu; added at the user's request 2026-12-08)
+ADJ_BACK_BTN = 24          # hit/hover square, px
+ADJ_BACK_ICON = 16         # chevron size, px
+ADJ_BACK_GAP = 4           # space between the button and the title text

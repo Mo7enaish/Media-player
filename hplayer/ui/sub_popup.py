@@ -26,6 +26,7 @@ class AdjustPopup(PopupMenu):
     delay_reset = Signal()
     scale_reset = Signal()
     reset_all = Signal()
+    back = Signal()                       # "‹" in the header: return to the subtitle menu
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__("track", parent)
@@ -94,6 +95,40 @@ class AdjustPopup(PopupMenu):
         return t
 
     # ---- geometry (menu-box coordinates) ----
+    def back_rect(self) -> QRect:
+        """The "‹" button left of the title (menu-box coordinates)."""
+        if not self._rows:
+            return QRect()
+        r = self._rows[0][1]
+        b = theme.ADJ_BACK_BTN
+        x = r.x() + self.m["head_l"] - (b - theme.ADJ_BACK_ICON) // 2 - 2
+        y = r.y() + self.m["head_t"] + (theme.MENU_HEADER_LINE - b) // 2
+        return QRect(x, y, b, b)
+
+    def _header_shift(self) -> int:
+        return theme.ADJ_BACK_ICON + theme.ADJ_BACK_GAP
+
+    def _paint_header_extra(self, p: QPainter, r: QRect) -> None:
+        br = self.back_rect().translated(SHADOW_MARGIN, SHADOW_MARGIN)
+        hv = self._tween("h:back").value
+        pv = self._tween("p:back").value
+        p.save()
+        c = QRectF(br).center()
+        sc = 1.0 - (1.0 - theme.MOTION_BTN_PRESS_SCALE) * pv
+        p.translate(c)
+        p.scale(sc, sc)
+        p.translate(-c)
+        if hv > 0.0:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, round(theme.MOTION_BTN_HOVER_ALPHA * 255 * hv)))
+            p.drawRoundedRect(QRectF(br), theme.ADJ_STEP_RADIUS, theme.ADJ_STEP_RADIUS)
+        sz = theme.ADJ_BACK_ICON
+        col = theme.TEXT if hv > 0.0 else theme.MUTED
+        p.translate(c)
+        p.rotate(180)                          # chevron.svg points right; the back arrow points left
+        paint_icon(p, "chevron", QRectF(-sz / 2, -sz / 2, sz, sz), col)
+        p.restore()
+
     def _stepper_rects(self, r: QRect) -> dict[str, QRect]:
         b, g, vw = theme.ADJ_STEP_BTN, theme.ADJ_STEP_GAP, theme.ADJ_VALUE_W
         right = r.right() + 1 - 8
@@ -108,6 +143,8 @@ class AdjustPopup(PopupMenu):
 
     def _hit(self, pos: QPoint) -> str | None:
         lp = pos - QPoint(SHADOW_MARGIN, SHADOW_MARGIN)
+        if self.back_rect().contains(lp):
+            return "back"
         for i, (it, r) in enumerate(self._rows):
             if not r.contains(lp):
                 continue
@@ -241,7 +278,7 @@ class AdjustPopup(PopupMenu):
 
     def mousePressEvent(self, e) -> None:
         hit = self._hit(e.position().toPoint())
-        if hit and e.button() == Qt.MouseButton.LeftButton and hit[-1] in "+-" and ":" not in hit:
+        if hit and e.button() == Qt.MouseButton.LeftButton and (hit == "back" or (hit[-1] in "+-" and ":" not in hit)):
             self._pressed = hit
             self._tween("p:" + hit).go(1.0, theme.MOTION_BTN_PRESS_MS, motion.OUT)
         e.accept()
@@ -265,6 +302,8 @@ class AdjustPopup(PopupMenu):
             self.scale_reset.emit()
         elif hit == "reset":
             self.reset_all.emit()
+        elif hit == "back":
+            self.back.emit()
         elif hit == "enc":
             for it, r in self._rows:
                 if it.kind == "enc" and self._submenu_open is None:
@@ -276,6 +315,8 @@ class AdjustPopup(PopupMenu):
             hit = self._hit(e.pos())
             if hit and hit.startswith("v:"):
                 QToolTip.showText(e.globalPos(), theme.ADJ_TIP_CLICK_RESET, self)
+            elif hit == "back":
+                QToolTip.showText(e.globalPos(), "Back to subtitles", self)
             else:
                 QToolTip.hideText()
             return True

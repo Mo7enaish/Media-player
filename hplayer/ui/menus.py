@@ -405,11 +405,14 @@ class PopupMenu(QWidget):
                 mx, my = self._sep_margins()
                 p.fillRect(QRect(r.x() + mx, r.y() + my, r.width() - 2 * mx, 1), theme.BORDER)
             elif it.kind == "header":
+                shift = self._header_shift() if idx == 0 and self._title else 0
                 p.setFont(self._f_head)
                 p.setPen(theme.MUTED)
-                p.drawText(QRect(r.x() + m["head_l"], r.y() + m["head_t"], r.width() - m["head_l"],
+                p.drawText(QRect(r.x() + m["head_l"] + shift, r.y() + m["head_t"], r.width() - m["head_l"] - shift,
                                  theme.MENU_HEADER_LINE),
                            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, it.text.upper())
+                if shift:
+                    self._paint_header_extra(p, r)
             elif it.kind == "footer":
                 fl, ft, fb = theme.MENU_FOOTER_PAD
                 p.setFont(self._f_foot)
@@ -442,6 +445,13 @@ class PopupMenu(QWidget):
             p.setBrush(c)
             x = box.right() - 1 - theme.SCROLL_EDGE - theme.SCROLL_W
             p.drawRoundedRect(QRectF(x, ty, theme.SCROLL_W, th), theme.SCROLL_W / 2, theme.SCROLL_W / 2)
+
+    def _header_shift(self) -> int:
+        """Pixels the title text moves right (a subclass draws something before it). Default: none."""
+        return 0
+
+    def _paint_header_extra(self, p: QPainter, r: QRect) -> None:
+        """Paint what sits before the title (only called when _header_shift() > 0); r is the header row."""
 
     def _paint_custom(self, p: QPainter, it: MenuItem, r: QRect, idx: int) -> None:
         """Rows of subclasses (the Adjust popup)."""

@@ -156,6 +156,7 @@ class MainWindow(QWidget):
         ap.delay_reset.connect(lambda: self.controller.reset_sub_delay(osd=False))
         ap.scale_reset.connect(lambda: self.controller.reset_sub_scale(osd=False))
         ap.reset_all.connect(lambda: self.controller.reset_sub_adjust(osd=False))
+        ap.back.connect(lambda: self.open_overlay_menu("cc"))         # "‹": back to the subtitle menu
         ap.chosen.connect(self.controller.set_sub_encoding)
         self.sub_dialog = choose_sub_file                  # native single-file dialog (parent, title, dir) -> path; replaceable in tests
         self._hint = DropHint(self.surface)

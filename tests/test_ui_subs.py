@@ -6,6 +6,7 @@ import os
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QMouseEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from hplayer.core import sub_adjust as sa
@@ -210,6 +211,22 @@ def test_popup_opens_from_menu_and_steps_through_the_controller(env):
     press(env.win, ev(Qt.Key.Key_X))                                         # keys keep working and update the popup
     assert p._delay == 100 and not [t for t in env.osd() if t.startswith("Subtitle")]
     assert env.win.close_menus() and not p.is_open()
+
+
+def test_popup_back_button_returns_to_the_subtitle_menu(env):
+    open_video(env)
+    env.win.open_adjust_popup()
+    p = env.win._adj_popup
+    motion.driver().finish_all()
+    assert p.is_open()
+    back = p.back_rect()                                                     # a ‹ button left of the title
+    assert back.width() >= 24 and back.height() >= 24
+    pos = back.center() + QPoint(SHADOW_MARGIN, SHADOW_MARGIN)
+    assert p._hit(pos) == "back"
+    QTest.mouseClick(p, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+    motion.driver().finish_all()
+    assert not p.is_open() and env.win._sub_menu.is_open()
+    assert env.win.overlay.controls._active == "cc"
 
 
 def test_popup_steppers_disable_at_the_limit(env):
