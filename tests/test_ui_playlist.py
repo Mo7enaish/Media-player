@@ -189,7 +189,6 @@ def test_click_on_current_row_is_ignored(env):
 
 def test_panel_clicks_do_not_toggle_pause(env):
     open_playlist(env, make_folder(env))
-    env.win.click_delay_ms = 0
     env.win.panel.open_panel()
     QTest.mouseClick(env.win.panel, Qt.MouseButton.LeftButton, pos=QPoint(180, 400))
     QTest.qWait(30)

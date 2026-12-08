@@ -46,6 +46,7 @@ from hplayer.ui.modal_card import ModalCard
 from hplayer.ui.drop_hint import DropHint
 from hplayer.ui.open_dialog import choose_files, choose_folder, choose_sub_file, release_icons
 from hplayer.ui.overlay import Overlay
+from hplayer.ui.play_flash import PlayFlash
 from hplayer.ui.playlist_panel import PlaylistPanel
 from hplayer.ui.resume_prompt import FileNotFoundDialog, ResumePrompt
 from hplayer.ui.seek_bubble import SeekBubbles
@@ -119,6 +120,7 @@ class MainWindow(QWidget):
         self._holder_layout.addWidget(self.surface)
         self.panel = PlaylistPanel(self._file_state, self.surface)
         self.bubbles = SeekBubbles(self.surface)
+        self.flash = PlayFlash(self.surface)           # play / pause flash (spec 11, 2026-12-08)
         self.start_widget: QWidget = StartScreen(
             self.store.recent, self._fs_exists, clock.now,
             playlists=self.store.recent_playlists, folder_info=self._folder_info, thumbs=thumbs,
@@ -189,26 +191,21 @@ class MainWindow(QWidget):
         self._start_visible = True
         self._view = motion.Tween(1.0, self._on_view_tween, self._on_view_done)    # start-screen presence
         self._stack.setCurrentWidget(self.holder)
-        self.click_delay_ms: int | None = None      # None = QApplication.doubleClickInterval()
-        self._click_timer = QTimer(self)
-        self._click_timer.setSingleShot(True)
-        self._click_timer.timeout.connect(self._do_single_click)
         # hold = temporary 2x: Space or the left mouse button held longer than hold_ms
         self.hold_ms = theme.HOLD_MS
         self._hold_timer = QTimer(self)
         self._hold_timer.setSingleShot(True)
         self._hold_timer.timeout.connect(self._hold_fire)
-        self._space_down = False        # a Space press is in progress (its release decides tap vs hold)
+        self._space_down = False        # a Space press is in progress (the key is down)
         self._mouse_down = False        # a left press on the video is in progress
         self._mouse_origin = QPoint()
         self._hold_fired = False        # the hold time elapsed during this press (a boost may not have been possible)
-        self._hold_boosted = False      # the boost was started by this press: the release must not toggle / click
-        self._swallow_click = False     # the next clicked() is the end of a hold: not a click
+        self._hold_boosted = False      # the boost was started by this press
+        self._press_toggled = False     # this press toggled play / pause and nothing has settled it since (double-click undo)
 
         # ---- wiring ----
         self.surface.resized.connect(self._on_surface_resized)
         self.surface.dpr_changed.connect(self._on_dpr_changed)
-        self.surface.clicked.connect(self._on_video_click)
         self.surface.double_clicked.connect(self._on_video_double_click)
         self.surface.left_pressed.connect(self._on_left_pressed)
         self.surface.left_moved.connect(self._on_left_moved)
@@ -715,6 +712,7 @@ class MainWindow(QWidget):
         self.stage.relayout(w, h)
         self._apply_panel_bottom()
         self.bubbles.place(w, h)
+        self.flash.place(w, h)
         self.controller.on_overlay_changed(self.vis.visible, h)
         for m in list(self._open_menus):
             name = self._overlay_menu_name.get(m)
@@ -977,7 +975,7 @@ class MainWindow(QWidget):
         actions = {
             "open": self.open_requested.emit, "open_folder": self.show_open_folder_dialog,
             "open_sub": self.show_sub_dialog, "next_file": c.next, "prev_file": c.previous, "playlist": self.toggle_playlist, "exit": self.close, "clear": c.clear_recent,
-            "playpause": c.toggle_pause, "stop": c.stop, "faster": c.speed_up, "slower": c.speed_down,
+            "playpause": self.user_toggle_pause, "stop": c.stop, "faster": c.speed_up, "slower": c.speed_down,
             "normal": c.speed_reset, "next_frame": c.frame_step, "prev_frame": c.frame_back_step,
             "fullscreen": self.toggle_fullscreen, "info": self.show_info, "reopen_sw": c.reopen_software,
             "forget_folder": c.forget_folder_settings, "about": self.show_about,
@@ -1094,7 +1092,24 @@ class MainWindow(QWidget):
             self._cancel_hold()
         super().changeEvent(e)
 
-    # ---- hold = temporary 2x (Space / left mouse button) ----
+    # ---- play / pause on PRESS, hold = temporary 2x (Space / left mouse button) ----
+    def user_toggle_pause(self, flash: bool = True) -> bool:
+        """A user toggle (Space, click, menu, media key). True if it changed the state. The new state's icon flashes
+        on the video (not in audio mode: the big play button shows it); programmatic pauses never come through here."""
+        c = self.controller
+        before = c.play_state
+        c.toggle_pause()
+        changed = c.play_state != before
+        if changed and flash and not c.audio_mode:
+            self.flash.flash(c.play_state == PlayState.PAUSED)
+        return changed
+
+    def _press_toggle(self) -> None:
+        """First thing of a Space / button press: toggle at once, then arm the hold timer."""
+        if self._modal is None and not self._start_visible:
+            self._press_toggled = self.user_toggle_pause()
+        self._hold_start()
+
     def _hold_start(self) -> None:
         self._hold_boosted = False
         self._hold_fired = False
@@ -1104,14 +1119,18 @@ class MainWindow(QWidget):
     def _hold_fire(self) -> None:
         if not (self._space_down or self._mouse_down):
             return
-        self._hold_fired = True             # it IS a hold now, whether or not a boost runs (2x or faster, paused)
+        self._hold_fired = True             # it IS a hold now: the hold wins over the press toggle
+        self._press_toggled = False
+        self.flash.cancel()                 # no flash for the hold (nor for its silent resume)
+        if self.controller.play_state == PlayState.PAUSED:
+            self.controller.toggle_pause()  # the press paused it: a hold means "playing at 2x"
         if self.controller.begin_hold_boost():
             self._hold_boosted = True
             self.vis.key_pressed()          # counts as activity; normal auto-hide rules apply
 
     def _hold_end(self) -> bool:
         """Release of Space / the button: stop the timer, restore the speed. True if it was a hold (longer than
-        hold_ms): a hold never toggles pause / clicks on release, even when no boost ran."""
+        hold_ms). A release never toggles."""
         self._hold_timer.stop()
         boosted, self._hold_boosted = self._hold_boosted, False
         fired, self._hold_fired = self._hold_fired, False
@@ -1121,47 +1140,41 @@ class MainWindow(QWidget):
 
     def _cancel_hold(self) -> None:
         """Abort a press in progress (focus lost, menu / modal / panel opened, fullscreen toggled, close):
-        always restore the speed; the later release does nothing (no pause toggle, no click)."""
-        if self._mouse_down:
-            self._swallow_click = True
+        always restore the speed; the later release does nothing."""
         self._space_down = self._mouse_down = False
         self._hold_end()
         self.controller.end_hold_boost()
 
     def _on_left_pressed(self, pos) -> None:
-        self._swallow_click = False
         if self._start_visible or self._modal is not None:
             return
         self._mouse_down = True
         self._mouse_origin = QPoint(pos)
+        self._press_toggled = False
+        self.vis.mouse_moved_in_video()
         if not self._space_down:
-            self._hold_start()
+            self._press_toggle()
 
     def _on_left_moved(self, pos) -> None:
-        if self._mouse_down and not self._hold_boosted and self._hold_timer.isActive() \
-                and (pos - self._mouse_origin).manhattanLength() > theme.HOLD_SLOP_PX:
-            self._hold_timer.stop()         # a drag, not a hold; the release is a normal click as before
+        if self._mouse_down and not self._hold_boosted and self._hold_timer.isActive()                 and (pos - self._mouse_origin).manhattanLength() > theme.HOLD_SLOP_PX:
+            self._hold_timer.stop()         # a drag, not a click and not a hold
+            if self._press_toggled:         # take the press toggle back (silently): the net state is unchanged
+                self._press_toggled = False
+                self.flash.cancel()
+                self.controller.toggle_pause()
 
     def _on_left_released(self) -> None:
         was_down, self._mouse_down = self._mouse_down, False
-        if was_down and not self._space_down and self._hold_end():
-            self._swallow_click = True      # the end of a hold is not a click (no pause, no double-click)
-
-    def _on_video_click(self) -> None:
-        """Single click toggles pause, but only after the double-click interval has passed without a
-        second click (otherwise a double click would pause/resume audibly before going fullscreen)."""
-        if self._swallow_click:
-            self._swallow_click = False
-            return
-        self.vis.mouse_moved_in_video()
-        self._click_timer.start(self.click_delay_ms if self.click_delay_ms is not None
-                                else QApplication.doubleClickInterval())
-
-    def _do_single_click(self) -> None:
-        self.controller.toggle_pause()
+        if was_down and not self._space_down:
+            self._hold_end()
 
     def _on_video_double_click(self) -> None:
-        self._click_timer.stop()            # the pending single click is cancelled: no pause blip
+        """The press of the first click already toggled; the double-click is fullscreen and puts play / pause back
+        (no second flash), so the net play state is unchanged."""
+        if self._press_toggled:
+            self._press_toggled = False
+            self.controller.toggle_pause()
+            self.flash.cancel()
         self.toggle_fullscreen()
 
     def show_info(self) -> None:
@@ -1219,11 +1232,15 @@ class MainWindow(QWidget):
             return
         handled = True
         if k == Key.Key_Space:
-            # tap = toggle pause, decided on release; hold (> hold_ms) = temporary 2x. Auto-repeat is ignored.
+            # toggles on PRESS; still down after hold_ms = resume + temporary 2x (release restores). Auto-repeat ignored.
             if not e.isAutoRepeat() and not self._space_down:
                 self._space_down = True
                 if not self._mouse_down:
-                    self._hold_start()
+                    self._press_toggle()
+                self._press_toggled = False         # only a mouse press can be taken back (drag / double-click)
+        elif k == Key.Key_MediaTogglePlayPause:
+            if not e.isAutoRepeat():
+                self.user_toggle_pause()
         elif k == Key.Key_Left:
             self.seek_by(-30 if shift else -5)
         elif k == Key.Key_Right:
@@ -1289,8 +1306,8 @@ class MainWindow(QWidget):
             super().keyReleaseEvent(e)
             return
         self._space_down = False
-        if not self._mouse_down and not self._hold_end():
-            self.controller.toggle_pause()
+        if not self._mouse_down:
+            self._hold_end()
         self.vis.key_pressed()
         e.accept()
 

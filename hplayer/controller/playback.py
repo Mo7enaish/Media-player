@@ -184,6 +184,10 @@ class PlaybackController(QObject):
         return self._path
 
     @property
+    def play_state(self) -> PlayState:
+        return self._state
+
+    @property
     def audio_mode(self) -> bool:
         """True while the loaded file has audio and no real video track (cover art does not count)."""
         return self._audio_mode

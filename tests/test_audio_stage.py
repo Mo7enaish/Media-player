@@ -64,7 +64,6 @@ class AEnv:
         self.win.resize(1280, 800)
         self.win.show()
         qtbot.waitExposed(self.win)
-        self.win.click_delay_ms = 0
 
     @property
     def stage(self):
@@ -440,7 +439,7 @@ def test_seek_click_does_not_toggle_pause_or_fullscreen(env, qtbot):
     QTest.mouseDClick(env.wave, Qt.MouseButton.LeftButton, pos=env.pos(0.6))
     QTest.qWait(60)
     assert "pause" not in env.eng.names() and "play" not in env.eng.names()
-    assert not env.win.isFullScreen() and not env.win._click_timer.isActive()
+    assert not env.win.isFullScreen()
 
 
 def test_long_press_on_waveform_does_not_boost(env):
@@ -460,16 +459,13 @@ def test_stage_background_click_pauses_and_double_click_is_fullscreen(env):
     env.play()
     s = env.win.surface
     env.eng.clear_calls()
-    env.win.surface.clicked.emit()
-    QTest.qWait(40)
-    assert "pause" in env.eng.names()
-    # a real press / release on the empty stage reaches the surface (the stage is mouse transparent)
+    # a real press on the empty stage reaches the surface (the stage is mouse transparent) and toggles at once
     got = []
     s.left_pressed.connect(lambda p: got.append(p))
     QTest.mouseClick(s, Qt.MouseButton.LeftButton, pos=QPoint(300, 40))
-    assert got
-    s.double_clicked.emit()
-    assert env.win.isFullScreen()
+    assert got and "pause" in env.eng.names()
+    s.double_clicked.emit()          # fullscreen, and the play state goes back (the press toggle is undone)
+    assert env.win.isFullScreen() and env.eng.names().count("pause") == 1 and "play" in env.eng.names()
     env.win.toggle_fullscreen()
 
 

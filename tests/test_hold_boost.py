@@ -1,4 +1,7 @@
-"""Hold Space / hold the left mouse button = temporary 2x (controller rules + MainWindow gestures)."""
+"""Hold Space / hold the left mouse button = temporary 2x (controller rules + MainWindow gestures).
+
+Timing since 2026-12-08: the press toggles at once; still down after hold_ms = resume (if the press paused) + 2x;
+the release restores the speed and never toggles. The instant-toggle gestures are in tests/test_instant_toggle.py."""
 import pytest
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtGui import QFocusEvent, QKeyEvent
@@ -178,7 +181,6 @@ WAIT = 160
 @pytest.fixture
 def env(wenv):
     wenv.win.hold_ms = HOLD
-    wenv.win.click_delay_ms = 30
     return wenv
 
 
@@ -202,10 +204,10 @@ def spd(env):
     return [a[0] for a, k in env.eng.of("set_speed")]
 
 
-def test_space_tap_toggles_pause_on_release(env, qtbot):
+def test_space_tap_toggles_pause_on_press(env, qtbot):
     env.open()
     kdown(env)
-    assert env.eng.count("pause") == 0
+    assert env.eng.count("pause") == 1 and spd(env) == []
     kup(env)
     assert env.eng.count("pause") == 1 and spd(env) == []
     qtbot.wait(WAIT)
@@ -219,7 +221,7 @@ def test_space_hold_boosts_then_restores_without_toggle(env, qtbot):
     assert ind(env.eng) == ["show"] and env.ctrl._speed == 1.0
     kup(env)
     assert spd(env) == [2.0, 1.0] and ind(env.eng) == ["show", "clear"]
-    assert env.eng.count("pause") == 0 and env.eng.count("play") == 0
+    assert env.eng.count("pause") == 1 and env.eng.count("play") == 1      # press paused, the hold resumed; release: none
     assert env.ctrl._speed == 1.0
 
 
@@ -234,12 +236,13 @@ def test_space_autorepeat_is_ignored(env, qtbot):
     env.ctrl.toggle_pause()
     env.eng.clear_calls()
     kdown(env)
+    assert env.eng.count("pause") == 1
     qtbot.waitUntil(lambda: spd(env) == [2.0], timeout=1000)
     kdown(env, auto=True)
     kup(env, auto=True)
     assert spd(env) == [2.0]                                # a repeat release does not end the hold
     kup(env)
-    assert spd(env) == [2.0, 1.0] and env.eng.count("play") == 0
+    assert spd(env) == [2.0, 1.0] and env.eng.count("play") == 1 and env.eng.count("pause") == 1
 
 
 def _set_mode(env, mode):
@@ -251,20 +254,27 @@ def _set_mode(env, mode):
     env.eng.clear_calls()
 
 
+def _counts(env):
+    return env.eng.count("pause"), env.eng.count("play")
+
+
 @pytest.mark.parametrize("mode", ["1x", "2x", "4x", "paused"])
-def test_space_hold_never_toggles_on_release(env, qtbot, mode):
-    """HOLD rule: a hold (> hold_ms) never pauses / plays on release, boost or not. Only a short tap toggles."""
+def test_space_release_after_hold_never_toggles(env, qtbot, mode):
+    """HOLD rule: the hold ensures playing; the release of a hold never pauses / plays, boost or not."""
     _set_mode(env, mode)
     kdown(env)
     qtbot.wait(WAIT)
+    before = _counts(env)
+    assert env.ctrl._state.name == "PLAYING"
     kup(env)
-    assert env.eng.count("pause") == 0 and env.eng.count("play") == 0
+    assert _counts(env) == before
 
 
 @pytest.mark.parametrize("mode", ["1x", "2x", "4x", "paused"])
 def test_space_tap_still_toggles_in_every_mode(env, qtbot, mode):
     _set_mode(env, mode)
     kdown(env)
+    assert env.eng.count("pause" if mode != "paused" else "play") == 1
     kup(env)
     assert env.eng.count("pause" if mode != "paused" else "play") == 1
 
@@ -281,7 +291,7 @@ def test_arabic_layout_physical_space(env, qtbot):
     qtbot.waitUntil(lambda: spd(env) == [2.0], timeout=1000)
     kdown(env, key=Qt.Key.Key_unknown, vk=0x20, auto=True)
     kup(env, key=Qt.Key.Key_unknown, vk=0x20)
-    assert spd(env) == [2.0, 1.0] and env.eng.count("play") == 0
+    assert spd(env) == [2.0, 1.0] and env.eng.count("play") == 1
 
 
 def test_hold_counts_as_overlay_activity(env, qtbot):
@@ -317,9 +327,9 @@ def test_mouse_hold_boosts_and_release_neither_pauses_nor_clicks(env, qtbot):
     assert ind(env.eng) == ["show"]
     mup(env)
     assert spd(env) == [2.0, 1.0]
-    qtbot.wait(WAIT)                                         # past the single-click wait
-    assert env.eng.count("pause") == 0 and env.eng.count("play") == 0
-    assert not env.win._click_timer.isActive() and not env.win.isFullScreen()
+    qtbot.wait(WAIT)
+    assert env.eng.count("pause") == 1 and env.eng.count("play") == 1       # press paused, hold resumed, release: none
+    assert not env.win.isFullScreen()
     assert env.ctrl._speed == 1.0
 
 
@@ -330,24 +340,26 @@ def test_mouse_hold_then_quick_click_still_works(env, qtbot):
     mup(env)
     env.eng.clear_calls()
     QTest.mouseClick(env.win.surface, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos(env))
-    qtbot.waitUntil(lambda: env.eng.count("pause") == 1, timeout=1000)
+    assert env.eng.count("pause") == 1
 
 
-def test_tap_click_toggles_after_double_click_wait(env, qtbot):
+def test_tap_click_toggles_on_press(env, qtbot):
     env.open()
-    QTest.mouseClick(env.win.surface, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos(env))
-    assert env.eng.count("pause") == 0
-    qtbot.waitUntil(lambda: env.eng.count("pause") == 1, timeout=1000)
+    mdown(env)
+    assert env.eng.count("pause") == 1
+    mup(env)
     qtbot.wait(WAIT)
-    assert spd(env) == []
+    assert env.eng.count("pause") == 1 and spd(env) == []
 
 
-def test_double_click_still_fullscreen(env, qtbot):
+def test_double_click_fullscreen_keeps_play_state(env, qtbot):
     env.open()
+    mdown(env)
+    mup(env)
     QTest.mouseDClick(env.win.surface, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos(env))
     assert env.win.isFullScreen()
     qtbot.wait(WAIT)
-    assert env.eng.count("pause") == 0 and spd(env) == []
+    assert env.eng.count("pause") == 1 and env.eng.count("play") == 1 and spd(env) == []
 
 
 def test_drag_beyond_slop_cancels_hold(env, qtbot):
@@ -357,6 +369,7 @@ def test_drag_beyond_slop_cancels_hold(env, qtbot):
     qtbot.wait(WAIT)
     assert spd(env) == []
     mup(env)
+    assert env.ctrl._state.name == "PLAYING"                # the press toggle was taken back
 
 
 def test_small_movement_within_slop_keeps_hold(env, qtbot):
@@ -369,20 +382,23 @@ def test_small_movement_within_slop_keeps_hold(env, qtbot):
 
 
 @pytest.mark.parametrize("mode", ["1x", "2x", "4x", "paused"])
-def test_mouse_hold_never_toggles_on_release(env, qtbot, mode):
+def test_mouse_release_after_hold_never_toggles(env, qtbot, mode):
     _set_mode(env, mode)
     mdown(env)
     qtbot.wait(WAIT)
+    before = (env.eng.count("pause"), env.eng.count("play"))
+    assert env.ctrl._state.name == "PLAYING"
     mup(env)
-    qtbot.wait(WAIT)                                         # past the single-click wait
-    assert env.eng.count("pause") == 0 and env.eng.count("play") == 0
+    qtbot.wait(WAIT)
+    assert (env.eng.count("pause"), env.eng.count("play")) == before
 
 
 @pytest.mark.parametrize("mode", ["1x", "2x", "4x", "paused"])
 def test_mouse_tap_still_clicks_in_every_mode(env, qtbot, mode):
     _set_mode(env, mode)
-    QTest.mouseClick(env.win.surface, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos(env))
-    qtbot.waitUntil(lambda: env.eng.count("pause" if mode != "paused" else "play") == 1, timeout=1000)
+    mdown(env)
+    assert env.eng.count("pause" if mode != "paused" else "play") == 1
+    mup(env)
 
 
 def test_mouse_press_on_controls_does_not_start_hold(env, qtbot):
@@ -405,8 +421,9 @@ def _hold_space(env, qtbot):
 def _assert_restored_and_release_inert(env):
     assert spd(env)[-1] == 1.0 and not env.ctrl.hold_boost_active
     assert ind(env.eng) == ["show", "clear"]                # indicator cleared by the cancel, not left behind
+    before = (env.eng.count("pause"), env.eng.count("play"))
     kup(env)
-    assert env.eng.count("pause") == 0 and env.eng.count("play") == 0
+    assert (env.eng.count("pause"), env.eng.count("play")) == before        # the release after a cancel does nothing
     assert spd(env).count(2.0) == 1
 
 
@@ -439,8 +456,9 @@ def test_stop_and_file_end_restore_then_release_inert(env, qtbot):
     _hold_space(env, qtbot)
     env.eng.fake_eof()
     assert spd(env)[-1] == 1.0
+    before = (env.eng.count("pause"), env.eng.count("play"))
     kup(env)
-    assert env.eng.count("pause") == 0 and env.eng.count("play") == 0
+    assert (env.eng.count("pause"), env.eng.count("play")) == before
     env.eng.clear_calls()
     env.open("b.mkv")
     kdown(env)
@@ -450,16 +468,17 @@ def test_stop_and_file_end_restore_then_release_inert(env, qtbot):
     kup(env)
 
 
-def test_mouse_hold_cancelled_swallows_following_click(env, qtbot):
+def test_mouse_hold_cancelled_release_is_inert(env, qtbot):
     env.open()
     mdown(env)
     qtbot.waitUntil(lambda: spd(env) == [2.0], timeout=1000)
     env.win.open_overlay_menu("settings")
     assert spd(env)[-1] == 1.0
     env.win.close_menus()
+    before = (env.eng.count("pause"), env.eng.count("play"))
     mup(env)
     qtbot.wait(WAIT)
-    assert env.eng.count("pause") == 0
+    assert (env.eng.count("pause"), env.eng.count("play")) == before
 
 
 def test_close_while_holding_restores(env, qtbot):

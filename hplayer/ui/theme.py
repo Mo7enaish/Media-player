@@ -364,6 +364,17 @@ MOTION_BUBBLE_IN_MS = 180
 MOTION_BUBBLE_HOLD_MS = 370
 MOTION_BUBBLE_OUT_MS = 180
 MOTION_BUBBLE_SCALE = 0.8
+FLASH_D = 96                                      # play / pause flash (user request 2026-12-08): dark circle ...
+FLASH_BG = QColor(0, 0, 0, round(0.45 * 255))
+FLASH_ICON_PX = 40                                # ... with the new state's icon (drawn shapes), white
+FLASH_ICON = QColor(255, 255, 255)
+FLASH_PLAY_W = 34                                 # play triangle width (height = FLASH_ICON_PX)
+FLASH_BAR_W = 11                                  # pause bars
+FLASH_BAR_GAP = 10
+FLASH_IN_MS = 120                                 # opacity 0 -> 1, scale FROM -> 1, `enter`
+FLASH_OUT_MS = 350                                # then opacity 1 -> 0, scale 1 -> TO
+FLASH_SCALE_FROM = 0.8
+FLASH_SCALE_TO = 1.1
 MOTION_VIEW_MS = 200                              # start screen <-> player cross-fade
 MOTION_VIEW_SCALE = 0.98
 MOTION_TOAST_IN_MS = 220

@@ -313,22 +313,23 @@ def test_esc_closes_menu_before_leaving_fullscreen(env):
     assert not env.win.isFullScreen()
 
 
-def test_double_click_is_fullscreen_only_no_pause_blip(env, qtbot):
+def test_double_click_is_fullscreen_and_play_state_unchanged(env, qtbot):
     env.open()
-    env.win.click_delay_ms = 30
-    env.win.surface.clicked.emit()          # first click of a double click: pause is deferred ...
-    env.win.surface.double_clicked.emit()   # ... and cancelled by the double click
+    s = env.win.surface
+    QTest.mousePress(s, Qt.MouseButton.LeftButton, pos=QPoint(300, 200))     # the press toggles at once ...
+    assert env.eng.count("pause") == 1
+    QTest.mouseRelease(s, Qt.MouseButton.LeftButton, pos=QPoint(300, 200))
+    s.double_clicked.emit()                                                  # ... the double-click puts it back
     assert env.win.isFullScreen()
-    qtbot.wait(120)                          # well past the deferral: nothing may fire later
-    assert env.eng.count("pause") == 0 and env.eng.count("play") == 0
+    qtbot.wait(120)
+    assert env.eng.count("pause") == 1 and env.eng.count("play") == 1
 
 
-def test_video_click_toggles_pause_after_double_click_interval(env, qtbot):
+def test_video_click_toggles_pause_on_press_without_waiting(env):
     env.open()
-    env.win.click_delay_ms = 30
-    env.win.surface.clicked.emit()
-    assert env.eng.count("pause") == 0       # deferred
-    qtbot.waitUntil(lambda: env.eng.count("pause") == 1, timeout=1000)
+    QTest.mousePress(env.win.surface, Qt.MouseButton.LeftButton, pos=QPoint(300, 200))
+    assert env.eng.count("pause") == 1
+    QTest.mouseRelease(env.win.surface, Qt.MouseButton.LeftButton, pos=QPoint(300, 200))
 
 
 # ---------------- menus ----------------

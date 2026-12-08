@@ -55,9 +55,9 @@ def test_no_animation_framework_outside_the_driver():
 
 
 def test_every_timer_in_ui_is_logic_not_animation():
-    """The only QTimers in hplayer/ui are logic delays (click / hold / toast hold / bubble hold / title tooltip / cover wait /
-    UI tick / dialog icon poll) and the motion driver's own 16 ms timer; none steps a visual value."""
-    allowed = {"main_window.py", "audio_stage.py", "toast.py", "seek_bubble.py", "open_dialog.py", "motion.py"}
+    """The only QTimers in hplayer/ui are logic delays (hold / toast hold / bubble hold / play-flash static display (motion off) /
+    title tooltip / cover wait / UI tick / dialog icon poll) and the motion driver's own 16 ms timer; none steps a visual value."""
+    allowed = {"main_window.py", "audio_stage.py", "toast.py", "seek_bubble.py", "play_flash.py", "open_dialog.py", "motion.py"}
     found = {f.name for f in UI.glob("*.py") if "QTimer(" in f.read_text(encoding="utf-8")}
     assert found <= allowed, found - allowed
 
