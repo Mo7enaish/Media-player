@@ -541,8 +541,17 @@ class PlaybackController(QObject):
         if skipped:
             self.missing_file.emit(self._missing_entry(skipped[0]))
 
+    def _forget_saved_position(self) -> None:
+        """'Start over': the stored position no longer applies (a stop before 30 s saves nothing, so it would be offered again)."""
+        if self._key is None:
+            return
+        old = self._store.get(self._key)
+        if old is not None and old.position > 0:
+            self._put(0.0, False)
+
     def restart_from_zero(self) -> None:
         if self._can_transport():
+            self._forget_saved_position()
             self._wd.reset()
             self._position = 0.0
             self._engine.seek_absolute(0.0)
@@ -568,6 +577,8 @@ class PlaybackController(QObject):
         if resume_it:
             self._position = self._pending_resume
             self._engine.seek_absolute(self._pending_resume)
+        else:
+            self._forget_saved_position()
         self._begin_play()
 
     def _begin_play(self) -> None:

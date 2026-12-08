@@ -573,3 +573,29 @@ def test_audio_only_failure_is_fatal_without_software_retry(env):
     env.eng.fake_error("decode")
     assert env.fatals == ["song.mp3"] and env.eng.count("load") == 0
     assert not any("software" in a[0].lower() for a, _ in env.eng.of("show_osd"))
+
+
+def test_start_over_forgets_the_saved_position_at_once(env):
+    """QA #10: Esc on the resume prompt, then quit before 30 s: the next open must not offer the old position again."""
+    p = env.file()
+    env.seed(p, position=2530.0)
+    env.start(p)
+    env.ctrl.resume_answer(False)
+    assert env.saved(p).position == 0.0
+    env.ctrl.stop()
+    assert env.saved(p).position == 0.0
+    env.prompts.clear()
+    env.start(p)
+    assert env.prompts == []
+
+
+def test_home_start_over_after_silent_resume_forgets_the_position(env):
+    p = env.file()
+    env.seed(p, position=2530.0)
+    env.ctrl.open(p)
+    env.ctrl._silent = True
+    env.eng.fake_loaded(3600.0, [], [], None, None)
+    assert env.saved(p).position == 2530.0
+    env.ctrl.restart_from_zero()
+    env.ctrl.stop()
+    assert env.saved(p).position == 0.0
