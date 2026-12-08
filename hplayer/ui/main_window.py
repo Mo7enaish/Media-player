@@ -113,7 +113,8 @@ class MainWindow(QWidget):
         self.bubbles = SeekBubbles(self.surface)
         self.start_widget: QWidget = StartScreen(
             self.store.recent, controller.file_exists, clock.now,
-            playlists=self.store.recent_playlists, folder_info=self._folder_info, thumbs=thumbs)
+            playlists=self.store.recent_playlists, folder_info=self._folder_info, thumbs=thumbs,
+            same_file=controller.file_unchanged)
         self._stack = QStackedLayout()
         self._stack.setStackingMode(QStackedLayout.StackingMode.StackAll)
         self._stack.addWidget(self.holder)

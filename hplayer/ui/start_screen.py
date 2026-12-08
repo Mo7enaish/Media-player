@@ -129,8 +129,9 @@ class StartScreen(QWidget):
                  playlists: Callable[[], list] | None = None,
                  folder_info: Callable[[PlaylistEntry], FolderInfo | None] | None = None,
                  folder_exists: Callable[[str], bool] | None = None,
-                 thumbs=None) -> None:
+                 thumbs=None, same_file: Callable[[ResumeEntry], bool] | None = None) -> None:
         super().__init__(parent)
+        self._same_file_fn = same_file              # entry -> True when the file still has the saved size / mtime
         self._thumbs = thumbs                       # ThumbService-like: thumbnail(req) -> QImage | None, ready(path)
         self._fade: dict[str, motion.Tween] = {}    # thumbnail cross-fade, per request key (absent = fully shown)
         if thumbs is not None:
@@ -202,7 +203,12 @@ class StartScreen(QWidget):
 
     # ---- data ----
     def refresh(self) -> None:
-        self._data = [(e, bool(self._exists_fn(e))) for e in self._entries_fn()]
+        self._data = []
+        for e in self._entries_fn():
+            ok = bool(self._exists_fn(e))
+            if ok and self._same_file_fn is not None and not self._same_file_fn(e):
+                e = replace(e, position=0.0, finished=False)      # a replaced file: the saved progress no longer applies (as on open)
+            self._data.append((e, ok))
         self._fdata = []
         for pe in (self._playlists_fn() if self._playlists_fn else []):
             ok = bool(self._folder_exists_fn(pe.folder))

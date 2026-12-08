@@ -1324,6 +1324,14 @@ class PlaybackController(QObject):
     def file_exists(self, entry) -> bool:
         return os.path.isfile(entry.key.path)
 
+    def file_unchanged(self, entry) -> bool:
+        """True while the file still has the size / mtime its saved entry was made for (the resume identity check)."""
+        try:
+            st = os.stat(entry.key.path)
+        except OSError:
+            return False
+        return st.st_size == entry.key.size and st.st_mtime == entry.key.mtime
+
     # ---- lifecycle ------------------------------------------------------
     def shutdown(self) -> None:
         """Save position (unless resume prompt is open), stop engine."""
