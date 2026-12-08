@@ -737,7 +737,9 @@ class PlaybackController(QObject):
 
     # ---- failure / hardware fallback --------------------------------------
     def _on_failure(self) -> None:
-        if self._try_software():
+        # Software decoding only helps a real DECODER failure: the file loaded (so it demuxes and has a video stream)
+        # and then died. A load / demux failure (not media, corrupt) or an audio-only file has no hardware involved.
+        if self._loaded_once and not self._audio_mode and self._try_software():
             return
         name = self._name()
         self._reset_file()

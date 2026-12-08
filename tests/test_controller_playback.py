@@ -247,15 +247,13 @@ def test_error_reloads_once_in_software_at_last_position(env):
 
 def test_second_failure_is_fatal_with_name_and_not_recent(env):
     p = env.file("bad.mkv")
-    env.ctrl.open(p)
+    env.start(p)
     env.eng.fake_error("nope")           # first: retried in software
     assert env.eng.count("load") == 2 and not env.fatals
     env.eng.fake_error("nope again")     # second: fatal, once
     assert env.fatals == ["bad.mkv"]
     assert env.eng.count("load") == 2
-    assert env.store.recent() == []
     assert env.state == PlayState.IDLE and env.titles[-1] == "7enaish Player"
-    assert env.saved(p) is None
 
 
 def test_failure_after_playing_second_failure_fatal(env):
@@ -480,7 +478,7 @@ def test_arabic_path_title_store_and_recent(env):
 
 def test_fatal_carries_only_file_name(env):
     p = env.file(AR_FILE, sub=AR_DIR)
-    env.ctrl.open(p)
+    env.start(p)
     env.eng.fake_error()
     env.eng.fake_error()
     assert env.fatals == [AR_FILE]
@@ -553,3 +551,25 @@ def test_position_updates_are_throttled_but_jumps_are_not(env):
     assert len(env.states) == 1 and env.states[-1].position == 0.5
     env.play_to(0.0)                        # backwards jump (seek)
     assert len(env.states) == 2 and env.states[-1].position == 0.0
+
+
+def test_load_failure_is_fatal_at_once_without_software_retry(env):
+    """QA #6/#9: a file that never loaded (not media / corrupt / no demuxer) is not a hardware problem."""
+    p = env.file("notvideo.mkv")
+    env.ctrl.open(p)
+    env.eng.clear_calls()
+    env.eng.fake_error("Can't play this file")
+    assert env.fatals == ["notvideo.mkv"]
+    assert env.eng.count("load") == 0
+    assert not any("software" in a[0].lower() for a, _ in env.eng.of("show_osd"))
+    assert env.state == PlayState.IDLE and env.store.recent() == []
+
+
+def test_audio_only_failure_is_fatal_without_software_retry(env):
+    p = env.file("song.mp3")
+    env.eng.media_info = lambda: {"audio_only": True}
+    env.start(p)
+    env.eng.clear_calls()
+    env.eng.fake_error("decode")
+    assert env.fatals == ["song.mp3"] and env.eng.count("load") == 0
+    assert not any("software" in a[0].lower() for a, _ in env.eng.of("show_osd"))

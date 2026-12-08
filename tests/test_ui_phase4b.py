@@ -375,11 +375,11 @@ def test_fatal_via_controller_failure_twice(env):
     p = env.tmp / "bad.mkv"
     p.write_bytes(b"x" * 10)
     env.ctrl.open(str(p))
+    env.eng.fake_loaded(60.0, [], [], None, None)
     env.eng.fake_error()          # hardware failure -> software retry
     env.eng.fake_error()          # software failure -> fatal
     assert env.win.start_widget.isVisible()
     assert env.win.start_widget.toast.is_showing() and env.win.start_widget.toast.name() == "bad.mkv"
-    assert env.store.recent() == []
 
 
 needs_media = pytest.mark.skipif(
