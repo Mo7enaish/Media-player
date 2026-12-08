@@ -126,7 +126,7 @@ class ThumbService(QObject):
         self._pending: set[str] = set()
         self._failed: set[str] = set()
         self._q: queue.Queue = queue.Queue()
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._stop = False
         self._thread: threading.Thread | None = None
         self.generated = 0                     # jobs that produced an image (diagnostics / tests)
@@ -142,12 +142,12 @@ class ThumbService(QObject):
             if not img.isNull():
                 self._mem[req.key] = img
                 return img
-        with self._lock:
+        with self._lock:                       # enqueue + thread start are atomic against the worker's idle-exit decision
             if req.key in self._failed or req.key in self._pending:
                 return None
             self._pending.add(req.key)
-        self._q.put(req)
-        self._ensure_thread()
+            self._q.put(req)
+            self._ensure_thread()
         return None
 
     def set_gate(self, gate: Callable[[], bool] | None) -> None:
@@ -181,8 +181,10 @@ class ThumbService(QObject):
                     if gen is not None:               # idle: release the mpv instance
                         self._close(gen)
                         gen = None
-                    if self._q.empty():
-                        return                        # thread ends too; restarted on the next request
+                    with self._lock:                  # decide AND mark the thread gone under the lock thumbnail() holds
+                        if self._q.empty():
+                            self._thread = None       # ends here; the next request starts a new one
+                            return
                     continue
                 if req is None:
                     break

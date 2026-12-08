@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import queue
 import threading
 import time
 from pathlib import Path
@@ -156,6 +157,41 @@ def test_service_cache_cap(tmp_path, fake, qapp):
         assert _wait(lambda n=i + 1: len(got) == n)
         time.sleep(0.02)
     assert len(os.listdir(tmp_path / "c")) == 3
+    svc.shutdown()
+
+
+# ---------- worker robustness (QA #20c / #20d) ----------
+class _RacyQueue(queue.Queue):
+    """The moment the worker sees an empty queue (and is about to exit idle), another thread enqueues a request."""
+    on_empty = None
+
+    def empty(self):
+        r = super().empty()
+        cb, self.on_empty = self.on_empty, None
+        if r and cb is not None:
+            cb()
+        return r
+
+
+def test_request_enqueued_while_the_worker_exits_idle_is_not_stranded(tmp_path, fake, qapp):
+    p1, s1, m1 = _video(tmp_path, "one.mp4")
+    p2, s2, m2 = _video(tmp_path, "two.mp4")
+    svc = ThumbService(tmp_path / "c", FakeGen, idle_close_s=0.2)
+    got = []
+    svc.ready.connect(got.append)
+    rq = _RacyQueue()
+    svc._q = rq
+    req2 = ThumbRequest(p2, s2, m2, 5.0)
+
+    def other_thread_requests():
+        t = threading.Thread(target=svc.thumbnail, args=(req2,))
+        t.start()
+        time.sleep(0.4)                       # the request is made while the worker sits in its idle-exit decision
+
+    svc.thumbnail(ThumbRequest(p1, s1, m1, 5.0))
+    assert _wait(lambda: got == [p1])
+    rq.on_empty = other_thread_requests
+    assert _wait(lambda: p2 in got, 6.0), "the request was stranded by the idle exit"
     svc.shutdown()
 
 
