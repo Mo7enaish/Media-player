@@ -36,10 +36,22 @@ def _join(*parts: str | None) -> str:
     return _EM.join(p for p in parts if p)
 
 
+def channel_text(ch: str | None) -> str | None:
+    """mpv's layout name as shown: known names (mono, stereo, 5.1 ...) as they are; a layout mpv cannot name
+    ('unknown2') becomes its channel count ('2ch')."""
+    if not ch:
+        return None
+    c = str(ch).strip()
+    if c.lower().startswith("unknown"):
+        n = c[len("unknown"):].strip()
+        return f"{n}ch" if n.isdigit() else None
+    return c
+
+
 def audio_label(t: Track) -> str:
     """'Arabic — AC3 5.1'."""
     codec = _CODECS.get((t.codec or "").lower(), (t.codec or "").upper() or None)
-    detail = " ".join(p for p in (codec, t.channels) if p) or t.title
+    detail = " ".join(p for p in (codec, channel_text(t.channels)) if p) or t.title
     label = _join(language_name(t.lang), detail)
     return label or f"Track {t.id}"
 
