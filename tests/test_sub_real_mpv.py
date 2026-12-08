@@ -42,6 +42,11 @@ class Rig:
         self.ctrl = PlaybackController(self.eng, self.store, FakeClock(1000.0))
         self.ctrl.sub_cache_dir = str(tmp_path / "cache")
         self.m = self.eng.mpv
+        self._restarts = 0
+
+        @self.m.event_callback("playback-restart")
+        def _restart(_ev):
+            self._restarts += 1
 
     def open(self, path):
         self.ctrl.open(str(path))
@@ -50,12 +55,21 @@ class Rig:
         self.qtbot.wait(100)
 
     def text_at(self, t, want=None, timeout=5.0):
-        """sub-text at playback position t (waits for the renderer to produce it)."""
+        """sub-text at playback position t.
+
+        `seek` is asynchronous: until mpv posts `playback-restart` the property still shows the cue of the OLD position
+        (or is empty mid-seek), which used to satisfy `want` by accident and then be re-read as '' (the old flakiness).
+        So: wait for the seek to finish first, then for the text, and return the value that was observed.
+        """
+        before = self._restarts
         self.m.command("seek", t, "absolute")
-        wait_until(lambda: (self.m.sub_text or "") == want if want is not None else False, timeout)
+        wait_until(lambda: self._restarts > before, timeout)
         if want is None:
-            time.sleep(0.5)
-        return self.m.sub_text or ""
+            time.sleep(0.3)                                  # nothing to wait for: let the renderer settle, then read once
+            return self.m.sub_text or ""
+        got = []
+        wait_until(lambda: got.append(self.m.sub_text or "") or got[-1] == want, timeout)
+        return got[-1]
 
     def close(self):
         self.eng.shutdown()
