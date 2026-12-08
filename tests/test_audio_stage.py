@@ -121,10 +121,10 @@ def set_dpr(env, dpr):
 def test_compact_rule_and_layouts():
     assert not AL.is_compact(1248, 732) and AL.is_compact(608, 292) and AL.is_compact(719, 600) and AL.is_compact(900, 479)
     big = AL.stage_layout(1248, 732)
-    assert (big.margin, big.block_top, big.cover, big.box_w, big.box_h, big.box_y) == (64, 96, 96, 1120, 220, 317)
+    assert (big.margin, big.block_top, big.cover, big.box_w, big.box_h, big.box_y) == (64, 96, 96, 1120, 220, 294)
     small = AL.stage_layout(608, 292)
     assert (small.margin, small.block_top, small.cover, small.box_w, small.compact) == (24, 60, 56, 560, True)
-    assert small.box_y + small.box_h <= 292 - 70 - 12                      # never closer than 12 px to the timeline row
+    assert small.box_h == 64 and small.ctl_y + small.ctl_h <= 292 - 10      # 13.15: the whole stack fits with room around it
 
 
 def test_fullscreen_layout():
@@ -135,7 +135,7 @@ def test_fullscreen_layout():
 
 
 def test_panel_shrink_rule():
-    assert AL.panel_shrinks(1248) and AL.panel_shrinks(840) and not AL.panel_shrinks(839) and not AL.panel_shrinks(608)
+    assert AL.panel_shrinks(1248) and AL.panel_shrinks(920) and not AL.panel_shrinks(919) and not AL.panel_shrinks(608)
     assert AL.stage_layout(1248, 732, inset=360).box_w == 1248 - 360 - 128
 
 

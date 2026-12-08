@@ -38,11 +38,25 @@ class StageLayout:
     box_w: int
     box_h: int
     block_bottom: int
+    times_y: int        # 13.15: top of the 16 px time row, the control row, and its height
+    ctl_y: int
+    ctl_h: int
+    stage_w: int        # the stage's own width (the area minus the playlist panel while it shrinks the stage)
+    stage_h: int
 
 
-def stage_layout(w: int, h: int, fullscreen: bool = False, inset: float = 0.0) -> StageLayout:
-    """`w` x `h` = the video area; `inset` = the playlist panel width the stage currently gives up on the right."""
-    compact = (not fullscreen) and is_compact(w, h)
+def _round(v: float) -> int:
+    return int(math.floor(v + 0.5))
+
+
+def stage_layout(w: int, h: int, fullscreen: bool = False, inset: float = 0.0,
+                 compact_inset: float | None = None) -> StageLayout:
+    """`w` x `h` = the video area; `inset` = the playlist panel width the stage currently gives up on the right.
+    `compact_inset` = the inset the compact rule is judged on (13.2: the stage's width after the shrink); it defaults
+    to `inset`, the title block passes the panel's final state while its margin is still animating."""
+    ci = inset if compact_inset is None else compact_inset
+    compact = (not fullscreen) and is_compact(w - ci, h)
+    k = 1 if compact else 0
     if fullscreen:
         margin = int(round(clamp(theme.AUDIO_FS_MARGIN_PCT * w, theme.AUDIO_MARGIN, theme.AUDIO_FS_MARGIN_MAX)))
         top = int(round(max(theme.AUDIO_BLOCK_TOP, theme.AUDIO_FS_TOP_PCT * h)))
@@ -54,18 +68,88 @@ def stage_layout(w: int, h: int, fullscreen: bool = False, inset: float = 0.0) -
     cover = theme.AUDIO_COVER_COMPACT if compact else theme.AUDIO_COVER
     radius = theme.AUDIO_COVER_RADIUS_COMPACT if compact else theme.AUDIO_COVER_RADIUS
     gap = theme.AUDIO_COVER_GAP_COMPACT if compact else theme.AUDIO_COVER_GAP
-    bw = max(0, int(round(w - inset - 2 * margin)))
-    bh = int(round(clamp(theme.AUDIO_WAVE_FRAC * h, theme.AUDIO_WAVE_MIN_H, cap)))
+    sw = max(0, int(round(w - inset)))
+    bw = max(0, sw - 2 * margin)
+    # 13.15: the whole bottom stack (waveform + time row + control row) is centred in the free band under the title block
+    min_h = theme.AUDIO_WAVE_MIN_H_COMPACT if compact else theme.AUDIO_WAVE_MIN_H
+    frac = theme.AUDIO_WAVE_FRAC_COMPACT if compact else theme.AUDIO_WAVE_FRAC
+    min_m = theme.AUDIO_STACK_MIN_MARGIN_COMPACT if compact else theme.AUDIO_STACK_MIN_MARGIN
+    g1, g2, ch = theme.AUDIO_ROW_GAP_TIME[k], theme.AUDIO_ROW_GAP_CTL[k], theme.AUDIO_ROW_H[k]
+    fixed = theme.AUDIO_TIME_H + g1 + g2 + ch
     bottom = top + cover
-    tl_top = h - theme.AUDIO_TL_ROW
-    y = int(round((bottom + tl_top) / 2 - bh / 2))
-    y = max(min(y, tl_top - theme.AUDIO_WAVE_TL_GAP - bh), bottom)
-    return StageLayout(compact, margin, top, cover, radius, gap, margin, y, bw, bh, bottom)
+    avail = h - bottom
+    bh = clamp(frac * h, min_h, cap)
+    bh = _round(min(bh, max(min_h, avail - fixed - 2 * min_m)))
+    y = _round(bottom + (avail - (bh + fixed)) / 2)
+    times_y = y + bh + g1
+    return StageLayout(compact, margin, top, cover, radius, gap, margin, y, bw, bh, bottom, times_y,
+                       times_y + theme.AUDIO_TIME_H + g2, ch, sw, int(h))
 
 
 def panel_shrinks(stage_w: float, panel_w: float = theme.PANEL_W) -> bool:
-    """13.2: the playlist panel shrinks the stage only while at least 480 px remain; otherwise it overlaps."""
+    """13.2: the playlist panel shrinks the stage only while at least 560 px remain; otherwise it overlaps."""
     return stage_w - panel_w >= theme.AUDIO_PANEL_SHRINK_MIN
+
+
+def panel_bottom(audio: bool) -> int:
+    """9.2 / 13.15: how far above the bottom the playlist panel stops (64 px in audio mode, 84 px otherwise)."""
+    return theme.AUDIO_PANEL_BOTTOM if audio else theme.PANEL_BOTTOM
+
+
+def time_row_span(lay: StageLayout, dpr: float = 1.0) -> tuple[float, float]:
+    """Left edge of the first bar and right edge of the last bar (stage logical px): the time labels align to them."""
+    bl = bar_layout(lay.box_w, dpr)
+    if bl.n <= 0:
+        return float(lay.box_x), float(lay.box_x + lay.box_w)
+    return lay.box_x + bl.x0 / bl.dpr, lay.box_x + (bl.x0 + bl.row_w) / bl.dpr
+
+
+@dataclass(frozen=True)
+class RowGeometry:
+    rects: dict                 # name -> (x, y, w, h) in stage coordinates
+    pill_right: int             # the speed pill's right edge: 2 px left of the gear
+    compact: bool
+
+
+def row_geometry(lay: StageLayout, stage_w: int, playlist: bool = False, audio_visible: bool = False) -> RowGeometry:
+    """Rectangles of every control of 13.15 (stage coordinates). The centre group sits on the stage's centre line; the
+    volume button is the left column, the gear the right column (a 3-column grid `1fr auto 1fr`); Previous / Next
+    (playlist only) flank the centre group; Audio track / Playlist sit at the top-right, the fullscreen button at the
+    bottom-right corner. Always left-to-right."""
+    k = 1 if lay.compact else 0
+    T = theme
+    sk, pp, cg = T.AUDIO_SKIP[k], T.AUDIO_PP[k], T.AUDIO_CENTER_GAP[k]
+    pn, pg, sb = T.AUDIO_PN[k], T.AUDIO_PN_GAP[k], T.AUDIO_SIDE_BTN[k]
+    y, rh = lay.ctl_y, lay.ctl_h
+
+    def cy(size: int) -> int:
+        return y + (rh - size) // 2
+
+    items = [("back", sk), ("play", pp), ("fwd", sk)]
+    if playlist:
+        items = [("prev", pn)] + items + [("next", pn)]
+    gaps = [pg if (a in ("prev",) or b in ("next",)) else cg for (a, _), (b, _) in zip(items, items[1:])]
+    total = sum(sz for _, sz in items) + sum(gaps)
+    x = _round(stage_w / 2 - total / 2)
+    r: dict = {}
+    for i, (name, sz) in enumerate(items):
+        r[name] = (x, cy(sz), sz, sz)
+        x += sz + (gaps[i] if i < len(gaps) else 0)
+    inset = max(lay.margin, T.AUDIO_ROW_INSET[k])
+    r["volume"] = (inset, cy(sb), sb, sb)
+    gx = stage_w - inset - sb
+    r["gear"] = (gx, cy(sb), sb, sb)
+    s = T.AUDIO_SMALL_BTN
+    fi = T.AUDIO_FS_INSET[k]
+    r["fs"] = (stage_w - fi - s, lay.stage_h - fi - s, s, s)
+    ti = T.AUDIO_TOP_INSET[k]
+    tx = stage_w - ti - s
+    if playlist:
+        r["playlist"] = (tx, ti, s, s)
+        tx -= s + T.AUDIO_TOP_GAP
+    if audio_visible:
+        r["audio"] = (tx, ti, s, s)
+    return RowGeometry(r, gx - T.AUDIO_PILL_GAP, lay.compact)
 
 
 # ---------------------------------------------------------------- bar layout (device pixels)
@@ -155,3 +239,22 @@ def first_strong_rtl(text: str) -> bool:
         if b in ("R", "AL"):
             return True
     return False
+
+
+# ---------------------------------------------------------------- speed menu / pill (13.15)
+def menu_rect(right: int, gear_top: int, menu_w: int, natural_h: int, stage_h: int) -> tuple[int, int, int, int]:
+    """(x, y, w, h) of the speed menu: right-aligned to the gear (`right` = the gear's right edge), 8 px above it, 8 px
+    inside the stage. A menu taller than the room above the gear (640x360) is cut to that room (the list then scrolls
+    inside; never taller than stage height - 16)."""
+    bottom = gear_top - theme.AUDIO_MENU_GAP
+    h = int(min(natural_h, stage_h - 2 * theme.AUDIO_MENU_INSET, bottom - theme.AUDIO_MENU_INSET))
+    return right - menu_w, bottom - h, menu_w, h
+
+
+def pill_text(speed: float) -> str:
+    return f"{speed:g}×"
+
+
+def pill_visible(speed: float) -> bool:
+    """13.15: the speed pill shows only when the speed is not 1x."""
+    return abs(speed - 1.0) > 1e-9
