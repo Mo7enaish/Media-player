@@ -359,15 +359,31 @@ class Store:
 
     @_guard()
     def get(self, key: FileKey) -> ResumeEntry | None:
-        """Entry for this exact identity. Same path with other size/mtime is
-        a different file: the old entry is discarded."""
-        if not self.read_only:
-            with self._db:
-                self._purge_if_changed(key)
+        """Entry for this exact identity. Same path with other size/mtime is a different file: nothing is returned.
+        Read-only (one SELECT, no write, no commit): the stale row is purged lazily by the next write for that path
+        (put / add_recent), so opening a 200-file folder does not write 200 times."""
         r = self._db.execute(f"SELECT {_SEL} FROM files WHERE path=?", (norm_key(key.path),)).fetchone()
-        if r and self.read_only and (r[1] != key.size or r[2] != key.mtime):
+        if r and (r[1] != key.size or r[2] != key.mtime):
             return None
         return _entry(r, key.path) if r else None
+
+    @_guard({})
+    def get_many(self, keys: list[FileKey], nkeys: list[str] | None = None) -> dict[str, ResumeEntry]:
+        """Entries of many files at once (a playlist's finished marks): {norm_key(path): entry} for the keys whose
+        identity matches. `nkeys` = precomputed norm_key of each key's path (computed off the Qt thread); read-only."""
+        nks = nkeys if nkeys is not None else [norm_key(k.path) for k in keys]
+        want = {nk: k for nk, k in zip(nks, keys)}
+        out: dict[str, ResumeEntry] = {}
+        names = list(want)
+        for i in range(0, len(names), 400):                 # stay under SQLite's variable limit
+            chunk = names[i:i + 400]
+            rows = self._db.execute(f"SELECT {_SEL}, path FROM files WHERE path IN ({','.join('?' * len(chunk))})",
+                                    chunk).fetchall()
+            for r in rows:
+                k = want.get(r[-1])
+                if k is not None and r[1] == k.size and r[2] == k.mtime:
+                    out[r[-1]] = _entry(r[:-1], k.path)
+        return out
 
     @_guard(write=True)
     def put(self, e: ResumeEntry) -> None:

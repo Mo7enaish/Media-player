@@ -43,9 +43,9 @@ def test_identity_change_discards_old_entry(st):
     st.put(entry(k))
     k2 = FileKey("a.mkv", 2, 1.0)
     assert st.get(k2) is None
-    assert st.get(k) is None  # old position discarded
-    st.put(entry(k))
+    # get() is read-only: the old row is purged lazily by the next write for that path (add_recent / put)
     st.add_recent(k2, now=5.0)
+    assert st.get(k) is None  # old position discarded
     assert st.get(k2).position == 0.0 and not st.get(k2).needs_software
 
 

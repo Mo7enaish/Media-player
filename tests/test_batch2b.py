@@ -225,3 +225,157 @@ def test_long_menu_keys_scroll_the_highlight_into_view(qtbot):
         m.handle_key(Qt.Key.Key_Down)
     assert m.highlighted_item().text == "Track 9"
     assert _row_in_view(m, next(n for n, (it, _r) in enumerate(m._rows) if it.text == "Track 9"))
+
+
+# ---------------- #19 filesystem work off the Qt thread ----------------
+import threading  # noqa: E402
+import time  # noqa: E402
+
+from PySide6.QtCore import QTimer  # noqa: E402
+
+from hplayer.core.store import Store  # noqa: E402
+from tests.test_controller_playback import Env as CEnv  # noqa: E402
+
+
+@pytest.fixture
+def real_threads():
+    """The suite runs FsJobs inline; these tests need the real worker threads."""
+    from hplayer.engine.fsjobs import FsJobs
+    FsJobs.inline = False
+    yield
+    FsJobs.inline = True
+
+
+def _statements(db):
+    got = []
+    db.set_trace_callback(got.append)
+    return got
+
+
+def test_store_get_is_read_only():
+    st = Store(":memory:")
+    k = FileKey("C:/v/a.mkv", 10, 5.0)
+    st.put(ResumeEntry(k, 30.0, 100.0, False, None, None, False, 1.0))
+    got = _statements(st._db)
+    assert st.get(k).position == 30.0
+    assert st.get(FileKey("C:/v/a.mkv", 11, 5.0)) is None            # another identity: nothing (as before)
+    assert not [s for s in got if s.split()[0].upper() in ("DELETE", "INSERT", "UPDATE", "COMMIT", "BEGIN")], got
+    st.put(ResumeEntry(FileKey("C:/v/a.mkv", 11, 5.0), 1.0, 100.0, False, None, None, False, 2.0))
+    assert st.get(k) is None                                          # the write path purged / replaced the old entry
+    assert len(st.recent()) == 1
+
+
+def test_opening_a_200_file_folder_runs_few_sql_statements(tmp_path):
+    e = CEnv(tmp_path)
+    d = tmp_path / "course"
+    d.mkdir()
+    for i in range(200):
+        (d / f"{i:03d}.mp4").write_bytes(b"x" * (10 + i))
+    got = _statements(e.store._db)
+    e.ctrl.open_folder(str(d))
+    assert e.ctrl.playlist is not None and len(e.ctrl.playlist) == 200
+    assert len(got) <= 40, len(got)
+
+
+def test_scan_does_not_block_the_event_loop(env, real_threads, qtbot, monkeypatch):
+    gate = threading.Event()
+    real = scan = __import__("hplayer.controller.playback", fromlist=["x"]).scan_folder
+
+    def slow(folder):
+        gate.wait(10)
+        return real(folder)
+    monkeypatch.setattr("hplayer.controller.playback.scan_folder", slow)
+    d = env.tmp / "slow"
+    d.mkdir()
+    (d / "a.mkv").write_bytes(b"x" * 10)
+    ticks = []
+    for ms in (20, 60, 120):
+        QTimer.singleShot(ms, lambda: ticks.append(1))
+    busy = []
+    env.ctrl.busy_changed.connect(busy.append)
+    t0 = time.monotonic()
+    env.ctrl.open_folder(str(d))
+    assert time.monotonic() - t0 < 0.2                                # returned at once
+    qtbot.waitUntil(lambda: len(ticks) == 3, timeout=2000)            # the loop kept running while the scan blocks
+    assert env.ctrl.playlist is None
+    qtbot.waitUntil(lambda: busy == ["Reading folder\u2026"], timeout=2000)      # slow scan: a small hint, once
+    gate.set()
+    qtbot.waitUntil(lambda: env.ctrl.playlist is not None, timeout=3000)
+    qtbot.waitUntil(lambda: busy[-1:] == [""], timeout=1000)
+    assert len(env.ctrl.playlist) == 1
+
+
+def test_a_superseded_folder_scan_is_ignored(env, real_threads, qtbot, monkeypatch):
+    gate = threading.Event()
+    real = __import__("hplayer.controller.playback", fromlist=["x"]).scan_folder
+
+    def slow_a(folder):
+        if folder.endswith("A"):
+            gate.wait(10)
+        return real(folder)
+    monkeypatch.setattr("hplayer.controller.playback.scan_folder", slow_a)
+    for n in ("A", "B"):
+        (env.tmp / n).mkdir()
+        (env.tmp / n / f"{n}.mkv").write_bytes(b"x" * 10)
+    env.ctrl.open_folder(str(env.tmp / "A"))
+    env.ctrl.open_folder(str(env.tmp / "B"))
+    qtbot.waitUntil(lambda: env.ctrl.playlist is not None, timeout=3000)
+    gate.set()                                                        # A finishes late: it must not replace B
+    qtbot.wait(150)
+    assert [os.path.basename(it.path) for it in env.ctrl.playlist.items] == ["B.mkv"]
+    assert os.path.basename(env.ctrl.current_path) == "B.mkv"
+
+
+def test_start_screen_shows_not_available_when_a_path_hangs(qtbot, tmp_path, real_threads, monkeypatch):
+    from tests.test_ui_mainwindow import Env as WEnv
+    env = WEnv(qtbot, tmp_path)
+    gate = threading.Event()
+    good, hung = tmp_path / "good.mkv", tmp_path / "hung.mkv"
+    for p in (good, hung):
+        p.write_bytes(b"x" * 10)
+        st = os.stat(p)
+        env.store.put(ResumeEntry(FileKey(str(p), st.st_size, st.st_mtime), 120.0, 3600.0, False, None, None, False,
+                                  900.0 + (p is good)))
+    from hplayer.core import fsprobe
+    real = fsprobe.probe_file
+
+    def probe(path):
+        if path.endswith("hung.mkv"):
+            gate.wait(10)
+        return real(path)
+    monkeypatch.setattr(fsprobe, "probe_file", probe)
+    env.win.probe_timeout_s = 0.1
+    ticks = []
+    QTimer.singleShot(30, lambda: ticks.append(1))
+    env.win._refresh_start()
+    sc = env.win.start_widget
+    qtbot.waitUntil(lambda: bool(ticks), timeout=1000)                      # the UI is alive while the probe hangs
+    qtbot.waitUntil(lambda: any(r.status == "Not available" for r in sc.geo().rows), timeout=3000)
+    assert [e.key.path for e in sc.card_entries()] == [str(good)]     # the reachable one is still a card
+    gate.set()                                                        # the drive answers late: it recovers
+    qtbot.waitUntil(lambda: len(sc.card_entries()) == 2, timeout=3000)
+
+
+def test_superseded_start_refresh_results_are_dropped(qtbot, tmp_path, real_threads, monkeypatch):
+    from tests.test_ui_mainwindow import Env as WEnv
+    env = WEnv(qtbot, tmp_path)
+    p = tmp_path / "a.mkv"
+    p.write_bytes(b"x" * 10)
+    st = os.stat(p)
+    env.store.put(ResumeEntry(FileKey(str(p), st.st_size, st.st_mtime), 120.0, 3600.0, False, None, None, False, 900.0))
+    from hplayer.core import fsprobe
+    real = fsprobe.probe_file
+    seen = []
+
+    def probe(path):
+        seen.append(path)
+        return real(path)
+    monkeypatch.setattr(fsprobe, "probe_file", probe)
+    applied = []
+    orig = env.win._probe_done
+    env.win._probe_done = lambda gen, *a: (applied.append(gen), orig(gen, *a))
+    env.win._refresh_start()
+    env.win._refresh_start()
+    qtbot.waitUntil(lambda: bool(applied), timeout=2000)
+    qtbot.wait(100)
+    assert len(set(applied)) == 1 and applied[0] == env.win._fs_gen   # only the newest refresh was applied

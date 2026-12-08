@@ -16,6 +16,10 @@ Folder playlists (spec 10, additive; all optional constructor args):
     folder_info(pe)  -> FolderInfo | None     (scan: video count, next unfinished file)
     folder_exists(folder) -> bool             (default os.path.isdir)
   signals folder_chosen(str) and folder_remove_requested(str).
+Optional, also keyword: thumbs; same_file(entry) -> bool (False: the file changed since it was saved, so its progress is
+dropped, as on open); unavailable(path) -> bool (True: the drive did not answer, shown as "Not available").
+The MainWindow feeds exists / folder_exists / folder_info / same_file / unavailable from answers of worker threads (no disk
+access happens in refresh()).
 Call refresh() whenever the recent list changes. show_error(name) shows the toast.
 """
 from __future__ import annotations
@@ -74,6 +78,8 @@ class FolderInfo:
     next_path: str = ""        # its path + saved state, for the card thumbnail (optional)
     next_position: float = 0.0
     next_duration: float | None = None
+    next_size: int | None = None         # its identity when the caller already knows it (no stat on the Qt thread)
+    next_mtime: float | None = None
 
 
 @dataclass
@@ -129,8 +135,10 @@ class StartScreen(QWidget):
                  playlists: Callable[[], list] | None = None,
                  folder_info: Callable[[PlaylistEntry], FolderInfo | None] | None = None,
                  folder_exists: Callable[[str], bool] | None = None,
-                 thumbs=None, same_file: Callable[[ResumeEntry], bool] | None = None) -> None:
+                 thumbs=None, same_file: Callable[[ResumeEntry], bool] | None = None,
+                 unavailable: Callable[[str], bool] | None = None) -> None:
         super().__init__(parent)
+        self._unavailable_fn = unavailable          # path -> True when the drive did not answer in time ("Not available")
         self._same_file_fn = same_file              # entry -> True when the file still has the saved size / mtime
         self._thumbs = thumbs                       # ThumbService-like: thumbnail(req) -> QImage | None, ready(path)
         self._fade: dict[str, motion.Tween] = {}    # thumbnail cross-fade, per request key (absent = fully shown)
@@ -402,7 +410,7 @@ class StartScreen(QWidget):
                 if kind == "file":
                     req = _request(e.key.path, e.key.size, e.key.mtime, e.position, e.duration)
                 elif info is not None and info.next_path:
-                    req = _request(info.next_path, None, None, info.next_position, info.next_duration)
+                    req = _request(info.next_path, info.next_size, info.next_mtime, info.next_position, info.next_duration)
                 if kind == "file":
                     meta = f"{time_left_label(e.position, e.duration)} · {date_label(e.last_watched, now)}"
                     g.all_cards.append(CardGeo(
@@ -435,7 +443,9 @@ class StartScreen(QWidget):
                 ry = by + head_block + theme.START_RECENT_GAP + i * step
                 rr = QRectF(x0, ry, col_w, theme.START_RECENT_ROW_H)
                 if not ok:
-                    status = "File not found"
+                    path = e.folder if kind == "folder" else e.key.path
+                    status = ("Not available" if self._unavailable_fn is not None and self._unavailable_fn(path)
+                              else "File not found")
                 elif kind == "folder":
                     status = f"Folder \u00b7 {e.total} videos"
                 elif e.finished:

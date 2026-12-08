@@ -296,7 +296,7 @@ def start(env):
     env.clock.t = NOW
     s = env.win.start_widget
     s._now_fn = lambda: NOW
-    s.refresh()
+    env.win._refresh_start()          # kicks the filesystem probes, then refreshes the screen
     return s
 
 

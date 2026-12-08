@@ -38,3 +38,13 @@ def _motion_reset(qapp):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "slow: starts the real app / engine for several seconds (still part of the suite)")
+
+
+@pytest.fixture(autouse=True)
+def _fsjobs_inline():
+    """Filesystem jobs run synchronously in the suite (results are available right after the call); the tests of the
+    worker threads themselves switch FsJobs.inline off (tests/test_batch2b.py::real_threads)."""
+    from hplayer.engine.fsjobs import FsJobs
+    FsJobs.inline = True
+    yield
+    FsJobs.inline = True

@@ -24,15 +24,16 @@ from PySide6.QtCore import QElapsedTimer, QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QStackedLayout, QVBoxLayout, QWidget
 
-from hplayer.controller.playback import PlaybackController
+from hplayer.controller.playback import BUSY_READING, PlaybackController
+from hplayer.core import fsprobe
 from hplayer.core import speed as speed_steps
 from hplayer.core import sub_adjust
 from hplayer.core import sub_files
 from hplayer.core import tracks as track_labels
 from hplayer.core.media_ext import is_media
 from hplayer.core.overlay_visibility import OverlayVisibility
-from hplayer.core.playlist import scan_folder
 from hplayer.core.types import FileKey, PlayerState, PlayState
+from hplayer.engine.fsjobs import FsError
 from hplayer.engine.protocol import EngineProtocol
 from hplayer.ui import motion, theme
 from hplayer.ui import audio_layout as AL
@@ -73,6 +74,9 @@ def apply_app_palette(app: QApplication) -> None:
     app.setPalette(pal)
 
 
+PROBE_TIMEOUT_S = 3.0        # start screen: a file / folder that has not answered a stat / scan by then is "Not available"
+
+
 class MainWindow(QWidget):
     open_requested = Signal()
     fullscreen_changed = Signal(bool)
@@ -85,6 +89,10 @@ class MainWindow(QWidget):
         if thumbs is not None:
             thumbs.set_gate(lambda: getattr(self, "_start_visible", False))   # safe during teardown
         self.controller = controller
+        self.probe_timeout_s = PROBE_TIMEOUT_S      # a start-screen path that does not answer by then is "Not available"
+        self._fs: dict[str, object] = {}            # latest worker answer per start-screen path (FileProbe | FolderProbe)
+        self._fs_gen = 0                            # token of the newest start-screen refresh
+        self._fs_kicking = False
         self.store = store if store is not None else controller._store
         self.engine = engine
         self.clock = clock
@@ -112,9 +120,9 @@ class MainWindow(QWidget):
         self.panel = PlaylistPanel(self._file_state, self.surface)
         self.bubbles = SeekBubbles(self.surface)
         self.start_widget: QWidget = StartScreen(
-            self.store.recent, controller.file_exists, clock.now,
+            self.store.recent, self._fs_exists, clock.now,
             playlists=self.store.recent_playlists, folder_info=self._folder_info, thumbs=thumbs,
-            same_file=controller.file_unchanged)
+            folder_exists=self._fs_folder_exists, same_file=self._fs_same_file, unavailable=self._fs_unavailable)
         self._stack = QStackedLayout()
         self._stack.setStackingMode(QStackedLayout.StackingMode.StackAll)
         self._stack.addWidget(self.holder)
@@ -270,6 +278,7 @@ class MainWindow(QWidget):
         ctrl.fatal.connect(self._on_fatal)
         ctrl.missing_file.connect(self._on_missing_file)
         ctrl.recent_changed.connect(self._refresh_start)
+        ctrl.busy_changed.connect(self._on_busy)
         ctrl.playlist_changed.connect(self._on_playlist_changed)
         ctrl.playlist_index_changed.connect(self._on_playlist_index)
         ctrl.playlist_empty.connect(self._on_playlist_empty)
@@ -318,9 +327,79 @@ class MainWindow(QWidget):
             self.panel.refresh()
         if not self._start_visible:
             return                      # folder cards scan their folders: refresh when the screen is shown
+        self._kick_probes()
         r = getattr(self.start_widget, "refresh", None)
         if r:
-            r()
+            r()                         # at once, with what is known (a path not yet answered is shown as before)
+
+    # ---- start-screen filesystem probes (QA #19): stat / scan on worker threads, answers cached here ----
+    def _kick_probes(self) -> None:
+        """Start one probe per Continue-watching / Recent file and per folder card. A probe that has not answered after
+        `probe_timeout_s` marks its path "unavailable"; answers of an older refresh are dropped (generation token)."""
+        self._fs_gen += 1
+        gen = self._fs_gen
+        files = [e.key.path for e in self.store.recent()]
+        folders = [pe.folder for pe in self.store.recent_playlists()]
+        self._fs = {p: v for p, v in self._fs.items() if p in set(files) | set(folders)}
+        self._fs_kicking = True
+        try:
+            for kind, paths in (("file", files), ("folder", folders)):
+                for path in dict.fromkeys(paths):
+                    self._probe(gen, kind, path)
+        finally:
+            self._fs_kicking = False
+
+    def _probe(self, gen: int, kind: str, path: str) -> None:
+        if kind == "file":
+            work = lambda: fsprobe.probe_file(path)             # noqa: E731  (looked up at call time)
+            gone = fsprobe.FileProbe("unavailable")
+        else:
+            work = lambda: fsprobe.probe_folder(path)           # noqa: E731
+            gone = fsprobe.FolderProbe("unavailable")
+        self.controller.fs_jobs.run(("probe", kind, path), work,
+                                    lambda res: self._probe_done(gen, kind, path, res),
+                                    self.probe_timeout_s, lambda: self._probe_done(gen, kind, path, gone))
+
+    def _probe_done(self, gen: int, kind: str, path: str, res) -> None:
+        if gen != self._fs_gen:
+            return                      # a newer refresh superseded this request
+        if isinstance(res, FsError):
+            res = fsprobe.FileProbe("unavailable") if kind == "file" else fsprobe.FolderProbe("unavailable")
+        self._fs[path] = res
+        if not self._fs_kicking and self._start_visible:
+            r = getattr(self.start_widget, "refresh", None)
+            if r:
+                r()
+
+    def _fs_state(self, path: str) -> str:
+        p = self._fs.get(path)
+        return p.state if p is not None else "pending"
+
+    def _fs_exists(self, entry) -> bool:
+        return self._fs_state(entry.key.path) in ("ok", "pending")      # not yet answered: assume it is there
+
+    def _fs_folder_exists(self, folder: str) -> bool:
+        return self._fs_state(folder) in ("ok", "pending")
+
+    def _fs_unavailable(self, path: str) -> bool:
+        return self._fs_state(path) == "unavailable"
+
+    def _fs_same_file(self, entry) -> bool:
+        p = self._fs.get(entry.key.path)
+        if not isinstance(p, fsprobe.FileProbe) or p.ident is None:
+            return True
+        return p.ident.size == entry.key.size and p.ident.mtime == entry.key.mtime
+
+    def _on_busy(self, text: str) -> None:
+        """A folder scan is slow (> 300 ms): a small hint, gone when it ends. Start screen: the toast; player: the OSD."""
+        toast = getattr(self.start_widget, "toast", None)
+        if self._start_visible and toast is not None:
+            if text:
+                toast.show_error("", text)
+            elif toast.is_showing() and toast._prefix == BUSY_READING:
+                toast.dismiss(True)
+        elif text:
+            self.engine.show_osd(text)
 
     def _show_start(self, show: bool, animate: bool = True) -> None:
         """Start screen <-> player cross-fade (spec 11, 200 ms). The logic (flags, focus, overlay) switches at once;
@@ -508,29 +587,30 @@ class MainWindow(QWidget):
 
     # ================= playlist =================
     def _file_state(self, path: str):
-        """(position, duration, finished) of a playlist file from the store, or None."""
-        try:
-            st = os.stat(path)
-        except OSError:
+        """(position, duration, finished) of a playlist file from the store, or None. The file's identity comes from
+        the scan that built the playlist (no disk access here)."""
+        i = self.controller.file_identity(path)
+        if i is None:
             return None
-        e = self.store.get(FileKey(path, st.st_size, st.st_mtime))
+        e = self.store.get(FileKey(path, i.size, i.mtime))
         return (e.position, e.duration, e.finished) if e else None
 
     def _folder_info(self, pe) -> FolderInfo | None:
-        pl = scan_folder(pe.folder)
-        if len(pl) == 0:
+        """Folder card data from the worker's scan of the folder (cached in self._fs) + ONE batched store query."""
+        p = self._fs.get(pe.folder)
+        if not isinstance(p, fsprobe.FolderProbe) or p.state != "ok" or p.playlist is None or len(p.playlist) == 0:
             return None
-        nxt = 0
-        for i, it in enumerate(pl.items):
-            st = self._file_state(it.path)
-            if not (st and st[2]):
-                nxt = i
-                break
+        pl = p.playlist
+        keyed = [(it, p.idents[it.path]) for it in pl.items if it.path in p.idents]
+        got = self.store.get_many([FileKey(it.path, i.size, i.mtime) for it, i in keyed], [i.nk for _it, i in keyed])
+        ent = {it.path: got.get(i.nk) for it, i in keyed}
+        nxt = next((n for n, it in enumerate(pl.items) if not (ent.get(it.path) and ent[it.path].finished)), 0)
         # start-folder.html: "Next up: 33 NN Backpropagation" (number kept, extension dropped)
         it = pl.item(nxt)
-        st = self._file_state(it.path)
+        e, i = ent.get(it.path), p.idents.get(it.path)
         return FolderInfo(len(pl), nxt + 1, os.path.splitext(it.name)[0], it.path,
-                          st[0] if st else 0.0, st[1] if st else None)
+                          e.position if e else 0.0, e.duration if e else None,
+                          i.size if i else None, i.mtime if i else None)
 
     def _remove_playlist(self, folder: str) -> None:
         self.store.remove_playlist(folder)

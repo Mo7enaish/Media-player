@@ -16,13 +16,15 @@ from hplayer.core import folder_settings as fset
 from hplayer.core import resume, speed, tracks
 from hplayer.core import sub_adjust as sa
 from hplayer.core import sub_files as sf
+from hplayer.core import fsprobe
 from hplayer.core.hw_watchdog import HwWatchdog
 from hplayer.core.pathkey import norm_key
-from hplayer.core.playlist import Playlist, build_selection, scan_folder
+from hplayer.core.playlist import Playlist, PlaylistItem, build_selection, scan_folder
 from hplayer.core.store import SUB_OFF, FileSubs, FolderSettings, PlaylistEntry, ResumeEntry, TrackPref
 from hplayer.core.sub_layout import sub_margin
 from hplayer.core.timefmt import format_time
 from hplayer.core.types import FileKey, PlayerState, PlayState
+from hplayer.engine.fsjobs import FsError, FsJobs
 from hplayer.engine.protocol import EngineProtocol
 
 SAVE_EVERY_S = 5.0
@@ -31,6 +33,8 @@ POSITION_EMIT_STEP_S = 0.2     # state_changed throttle for plain position updat
 APP_NAME = "7enaish Player"
 HOLD_INDICATOR = "2× ▸▸"        # persistent top-centre mark while a hold boost runs
 OSD_SOFTWARE = "Switched to software decoding"
+OPEN_BUSY_MS = 300               # a folder / selection scan slower than this shows "Reading folder…"
+BUSY_READING = "Reading folder\u2026"
 OSD_FOLDER_CLEARED = "Folder settings cleared"
 OSD_FOLDER_APPLIED = "Folder settings applied"
 ADJUST_SAVE_MS = 400            # debounce of the subtitle delay / size writes while a key repeats
@@ -79,6 +83,7 @@ class PlaybackController(QObject):
     playlist_index_changed = Signal(int)              # flat index, -1 = none
     playlist_empty = Signal(str)                      # folder name ("" for a selection): no media found
     # per-folder settings (additive)
+    busy_changed = Signal(str)                        # "Reading folder…" while a slow scan runs (> OPEN_BUSY_MS), "" when done
     folder_settings_changed = Signal(bool)            # an applicable saved folder setting exists (menu state)
     # audio mode (additive)
     audio_mode_changed = Signal(bool, dict)           # audio-only file loaded (info: title/artist/album/has_cover) / left
@@ -105,6 +110,14 @@ class PlaybackController(QObject):
         self._media_info: dict = {}
         self.sub_cache_dir: str | None = None        # where converted (non UTF-8) subtitle copies go; None = temp folder
         self.listdir = os.listdir                    # replaceable in tests
+        self.fs_jobs = FsJobs(self)                  # filesystem work off the Qt thread (scans, stats)
+        self._ident: dict[str, fsprobe.Ident | None] = {}     # path -> (size, mtime, store key) of playlist files
+        self._open_gen = 0                           # token of the newest open request: older scan results are dropped
+        self._busy_shown = False
+        self._busy_timer = QTimer(self)
+        self._busy_timer.setSingleShot(True)
+        self._busy_timer.setInterval(OPEN_BUSY_MS)
+        self._busy_timer.timeout.connect(self._busy_start)
         self._adj_pending: dict = {}
         self._adj_timer = QTimer(self)
         self._adj_timer.setSingleShot(True)
@@ -235,12 +248,14 @@ class PlaybackController(QObject):
         self._load(os.path.abspath(path), False, None, -1)
 
     def _load(self, path: str, silent: bool, playlist: Playlist | None, index: int) -> bool:
+        self._cancel_open()                 # whatever scan was still running is moot: this is what the user wants now
         if not os.path.isfile(path):
             self.missing_file.emit(self._missing_entry(path))
             return False
         self._save(emit=True)               # switching file: keep the old position
         st = os.stat(path)
         key = FileKey(path, st.st_size, st.st_mtime)
+        self._ident[path] = fsprobe.Ident(st.st_size, st.st_mtime, norm_key(path))
         entry = self._store.get(key)
         self._reset_file()
         self._path, self._key, self._entry = path, key, entry
@@ -434,45 +449,95 @@ class PlaybackController(QObject):
             self._pl_index = index
             self.playlist_index_changed.emit(index)
 
+    def _ident_of(self, path: str) -> fsprobe.Ident | None:
+        """Resume identity of a playlist file: from the scan that built the playlist (no disk access); a file that
+        was not scanned (hand-built playlist) is stat'ed once and remembered."""
+        if path not in self._ident:
+            self._ident[path] = fsprobe.stat_ident(path)
+        return self._ident[path]
+
+    def file_identity(self, path: str) -> fsprobe.Ident | None:
+        return self._ident_of(path)
+
+    def _finished_paths(self, items) -> set[str]:
+        """Paths of the playlist items marked finished: ONE batched store query, no per-file stat / SELECT."""
+        keyed = [(it.path, i) for it in items if (i := self._ident_of(it.path)) is not None]
+        got = self._store.get_many([FileKey(p, i.size, i.mtime) for p, i in keyed], [i.nk for _p, i in keyed])
+        return {p for p, i in keyed if (e := got.get(i.nk)) is not None and e.finished}
+
     def _is_finished(self, path: str) -> bool:
-        try:
-            st = os.stat(path)
-        except OSError:
-            return False
-        e = self._store.get(FileKey(path, st.st_size, st.st_mtime))
-        return bool(e and e.finished)
+        return path in self._finished_paths([PlaylistItem(path, os.path.basename(path))])
 
     def _refresh_playlist_entry(self) -> None:
         """Persist the folder card data (last file, last time, total / finished counts)."""
         pl = self._playlist
         if pl is None or pl.folder is None or not (0 <= self._pl_index < len(pl)):
             return                  # ad-hoc selections have no folder card
-        done = sum(1 for it in pl.items if self._is_finished(it.path))
+        done = len(self._finished_paths(pl.items))
         self._store.put_playlist(PlaylistEntry(pl.folder, pl.item(self._pl_index).path,
                                                self._clock.now(), len(pl), done))
+
+    # ---- scans run on a worker thread (QA #19): the Qt thread never waits for the disk ----
+    def _cancel_open(self) -> None:
+        self.fs_jobs.cancel(("open", self._open_gen))
+        self._open_gen += 1
+        self._busy_end()
+
+    def _busy_start(self) -> None:
+        self._busy_shown = True
+        self.busy_changed.emit(BUSY_READING)
+
+    def _busy_end(self) -> None:
+        self._busy_timer.stop()
+        if self._busy_shown:
+            self._busy_shown = False
+            self.busy_changed.emit("")
+
+    def _submit_open(self, work, handler) -> None:
+        """Run `work` (filesystem only) on a worker; `handler(result)` runs on the Qt thread unless a newer open
+        request (or any load) superseded this one meanwhile. A scan slower than OPEN_BUSY_MS shows the busy hint."""
+        self._cancel_open()
+        gen = self._open_gen
+        self._busy_timer.start()
+
+        def done(res) -> None:
+            if gen != self._open_gen:
+                return
+            self._busy_end()
+            if isinstance(res, FsError):
+                print(f"[controller] scan failed: {res.exc!r}", file=sys.stderr)
+                res = None
+            handler(res)
+        self.fs_jobs.run(("open", gen), work, done)
 
     def open_folder(self, path: str) -> None:
         """Open a folder (and subfolders) as a playlist, starting at the first unfinished file."""
         path = os.path.abspath(path)
-        if not os.path.isdir(path):
+        self._submit_open(lambda: fsprobe.probe_folder(path, lambda f: scan_folder(f)),
+                          lambda r: self._folder_scanned(path, r))
+
+    def _folder_scanned(self, path: str, r) -> None:
+        if not isinstance(r, fsprobe.FolderProbe) or r.state != "ok":
             self.missing_file.emit(self._missing_entry(path))
             return
-        pl = scan_folder(path)
+        pl = r.playlist
         if len(pl) == 0:
             self.playlist_empty.emit(pl.name)
             return
+        self._ident.update(r.idents)
         start = self._folder_start_index(pl)
         self._load(pl.item(start).path, False, pl, start)
 
     def _folder_start_index(self, pl) -> int:
         """Where to start a reopened folder: the last file you were watching (if it is not
         finished; if it is, the file after it), else the first unfinished file, else the first."""
-        first_unfinished = next((i for i, it in enumerate(pl.items) if not self._is_finished(it.path)), 0)
+        fin = self._finished_paths(pl.items)
+        first_unfinished = next((i for i, it in enumerate(pl.items) if it.path not in fin), 0)
         entry = self._store.get_playlist(pl.folder) if pl.folder else None
         if entry and entry.last_path:
             i = pl.index_of(entry.last_path)
             if i is not None and i >= 0:
-                if not self._is_finished(pl.item(i).path):
+                if pl.item(i).path not in fin:
                     return i
                 if i + 1 < len(pl):
                     return i + 1
@@ -480,10 +545,16 @@ class PlaybackController(QObject):
 
     def open_paths(self, paths: list[str]) -> None:
         """Open any mix of files and folders (Open dialog, drop, command line).
-        One file -> open(); one folder -> open_folder(); otherwise an ad-hoc playlist (no folder card)."""
+        One file -> open(); one folder -> open_folder(); otherwise an ad-hoc playlist (no folder card).
+        The existence checks and folder scans run on a worker thread."""
         given = [os.path.abspath(p) for p in paths if p]
         if not given:
             return
+        self._submit_open(lambda: self._resolve_paths(given), lambda r: self._paths_resolved(given, r))
+
+    @staticmethod
+    def _resolve_paths(given: list[str]):
+        """Worker: what `given` turns into. ('none',) | ('file', p) | ('folder', p, FolderProbe) | ('many', pl, any_folder, idents)."""
         found: list[str] = []
         seen: set[str] = set()
         for p in given:
@@ -492,21 +563,36 @@ class PlaybackController(QObject):
                 seen.add(k)
                 found.append(p)
         if not found:
-            if len(given) == 1:
-                self.open(given[0])         # reports missing_file
-            return
+            return ("none",)
         if len(found) == 1:
-            (self.open_folder if os.path.isdir(found[0]) else self.open)(found[0])
-            return
+            p = found[0]
+            if os.path.isdir(p):
+                return ("folder", p, fsprobe.probe_folder(p, lambda f: scan_folder(f)))
+            return ("file", p)
         pl, any_folder = build_selection(found)
-        if len(pl) == 0:
-            self.playlist_empty.emit("")
+        return ("many", pl, any_folder, fsprobe.idents_of(pl.items))
+
+    def _paths_resolved(self, given: list[str], r) -> None:
+        if r is None or r[0] == "none":
+            if len(given) == 1:
+                self.missing_file.emit(self._missing_entry(given[0]))
             return
-        if len(pl) == 1 and not any_folder:
-            self.open(pl.item(0).path)
-            return
-        start = next((i for i, it in enumerate(pl.items) if not self._is_finished(it.path)), 0)
-        self._load(pl.item(start).path, False, pl, start)
+        if r[0] == "file":
+            self.open(r[1])
+        elif r[0] == "folder":
+            self._folder_scanned(r[1], r[2])
+        else:
+            _k, pl, any_folder, idents = r
+            if len(pl) == 0:
+                self.playlist_empty.emit("")
+                return
+            if len(pl) == 1 and not any_folder:
+                self.open(pl.item(0).path)
+                return
+            self._ident.update(idents)
+            fin = self._finished_paths(pl.items)
+            start = next((i for i, it in enumerate(pl.items) if it.path not in fin), 0)
+            self._load(pl.item(start).path, False, pl, start)
 
     def jump_to(self, index: int) -> None:
         """Play playlist item `index` (silent resume, no prompt)."""
@@ -1335,7 +1421,7 @@ class PlaybackController(QObject):
     # ---- lifecycle ------------------------------------------------------
     def shutdown(self) -> None:
         """Save position (unless resume prompt is open), stop engine."""
-        for label, fn in (("save", lambda: self._save(emit=False)), ("playlist entry", self._refresh_playlist_entry),
+        for label, fn in (("save", lambda: self._save(emit=False)), ("playlist entry", self._refresh_playlist_entry), ("fs jobs", self.fs_jobs.close),
                           ("reset", self._reset_file), ("engine stop", self._engine.stop)):
             try:                                   # one failing step must not skip the rest
                 fn()

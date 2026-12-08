@@ -46,7 +46,7 @@ def add_entry(env, name, position=600.0, duration=3600.0, finished=False, age_da
 def fresh_start(env, now=NOW):
     env.clock.t = now
     env.win.start_widget._now_fn = lambda: now
-    env.win.start_widget.refresh()
+    env.win._refresh_start()          # kicks the filesystem probes, then refreshes the screen
     return env.win.start_widget
 
 
