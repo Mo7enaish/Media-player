@@ -80,6 +80,7 @@ Sidecar files (same name, or in Subs / Subtitles folders) are listed in the CC m
 | N / P | Next / previous file of a folder playlist |
 | Home | Start the current file over (0:00) |
 | Esc | Close menu / leave fullscreen |
+| Up / Down, Home / End, Enter / Space, Delete | In an open menu: move the highlight, jump to the first / last row, choose the row, remove the highlighted external subtitle |
 
 Drag a video (or a folder) onto the window to open it; `main.py <folder>` opens a folder as a playlist. Settings > Force software decoding; Playback > Reopen with software decoding.
 

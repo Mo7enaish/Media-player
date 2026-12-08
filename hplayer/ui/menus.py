@@ -99,6 +99,7 @@ class PopupMenu(QWidget):
         self._f_tag = font(theme.TAG_PX, 600, spacing=theme.TAG_SPACING)
         self._f_note = font(theme.NOTE_PX, 400)
         self._hov_col = QColor(theme.SURFACE_2)
+        self.keyboard = True                    # the main window routes Up / Down / Home / End / Enter / Space / Delete here
         self.hide()
 
     # ---- content ----
@@ -547,6 +548,79 @@ class PopupMenu(QWidget):
             p.drawText(QRect(lx, r.y(), max(0, right - lx), r.height()),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, dtxt)
         p.restore()
+
+    # ---- keyboard (the menu never takes focus: the main window forwards the keys of the open menu) ----
+    def highlighted_item(self) -> "MenuItem | None":
+        return self._rows[self._hover][0] if 0 <= self._hover < len(self._rows) else None
+
+    def _selectable(self, i: int) -> bool:
+        it = self._rows[i][0]
+        return it.kind == "item" and not it.disabled
+
+    def _move_highlight(self, step: int, to_edge: bool = False) -> None:
+        n = len(self._rows)
+        sel = [i for i in range(n) if self._selectable(i)]
+        if not sel:
+            return
+        if to_edge:
+            j = sel[0] if step > 0 else sel[-1]
+        elif self._hover not in sel:
+            j = sel[0] if step > 0 else sel[-1]
+        else:
+            j = sel[(sel.index(self._hover) + step) % len(sel)]
+        self._set_hover(j)
+        self._reveal(j)
+
+    def _activate(self, i: int) -> None:
+        it = self._rows[i][0]
+        if it.submenu is not None:
+            if self._submenu_open is None:
+                self._open_sub(it, self._rows[i][1])
+            sub = self._submenu_open
+            if sub is not None:
+                sub._move_highlight(1, to_edge=True)
+        else:
+            self.choose(it)
+
+    def handle_key(self, key, mods=Qt.KeyboardModifier.NoModifier) -> bool:
+        """Up / Down move the highlight (separators and disabled rows are skipped, the ends wrap), Home / End jump,
+        Enter / Space activate, Right opens a submenu, Left closes one, Delete removes a highlighted removable row.
+        True when the key was consumed. An open submenu gets the key first."""
+        if not self._open or not self.keyboard or mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier):
+            return False
+        sub = self._submenu_open
+        if sub is not None and sub.is_open():
+            if sub.handle_key(key, mods):
+                return True
+            if key == Qt.Key.Key_Left:
+                sub.close_menu()
+                self._submenu_open = None
+                return True
+        K = Qt.Key
+        if key in (K.Key_Down, K.Key_Up):
+            self._move_highlight(1 if key == K.Key_Down else -1)
+        elif key in (K.Key_Home, K.Key_End):
+            self._move_highlight(1 if key == K.Key_Home else -1, to_edge=True)
+        elif key in (K.Key_Return, K.Key_Enter, K.Key_Space):
+            if 0 <= self._hover < len(self._rows) and self._selectable(self._hover):
+                self._activate(self._hover)
+        elif key == K.Key_Right:
+            i = self._hover
+            if 0 <= i < len(self._rows) and self._selectable(i) and self._rows[i][0].submenu is not None:
+                self._activate(i)
+        elif key == K.Key_Delete:
+            i = self._hover
+            if 0 <= i < len(self._rows) and self._rows[i][0].removable and not self._rows[i][0].submenu:
+                self.remove_requested.emit(self._rows[i][0].value)
+                if self._open and self._rows:           # the list was rebuilt: keep a highlight near where it was
+                    n = len(self._rows)
+                    near = sorted((j for j in range(n) if self._selectable(j)), key=lambda j: (abs(j - i), j))
+                    if near:
+                        self._set_hover(near[0])
+                        self._reveal(near[0])
+        else:
+            return False
+        return True
 
     # ---- mouse ----
     def _row_at(self, pos: QPoint) -> int:

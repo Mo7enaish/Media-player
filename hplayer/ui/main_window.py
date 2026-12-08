@@ -1112,6 +1112,11 @@ class MainWindow(QWidget):
         if self._modal is not None:
             self._modal.keyPressEvent(e)
             return
+        if self._open_menus and (not e.isAutoRepeat() or k in (Key.Key_Up, Key.Key_Down)):
+            for m in list(self._open_menus):
+                if m.handle_key(k, mods):       # an open menu owns Up / Down / Home / End / Enter / Space / Delete
+                    e.accept()
+                    return
         if k == Key.Key_Escape:
             if self.close_menus():
                 return

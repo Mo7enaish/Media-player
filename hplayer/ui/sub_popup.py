@@ -29,6 +29,7 @@ class AdjustPopup(PopupMenu):
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__("track", parent)
+        self.keyboard = False                 # its own keys (Z / X, - / =) stay as they are
         self._delay = 0
         self._scale = sa.SCALE_DEFAULT
         self._enc_name = sf.ENC_AUTO

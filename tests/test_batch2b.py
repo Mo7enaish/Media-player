@@ -117,3 +117,111 @@ def test_menu_opens_scrolled_to_the_selected_row(qtbot):
     m.set_items([MenuItem(f"Track {i}", i, checked=i == 11, scroll=True) for i in range(12)])
     m.popup_above(600, 600)
     assert m._scroll == m._scroll_max and _row_in_view(m, 11 + 1)        # the last row (+ header): bottom of the list
+
+
+# ---------------- #16 popup-menu keyboard ----------------
+def _keys(win, *keys):
+    from PySide6.QtTest import QTest
+    for k in keys:
+        QTest.keyClick(win, k)
+
+
+def _video_with_subs(env, codes=("ar", "en")):
+    from tests.test_ui_subs import open_video, put
+    for c in codes:
+        put(env, f"lesson1.{c}.srt")
+    open_video(env)
+    env.win.open_overlay_menu("cc")
+    return env.win._sub_menu
+
+
+def _hl_text(m):
+    it = m.highlighted_item()
+    return it.text if it is not None else None
+
+
+def test_menu_keys_move_activate_and_close(env):
+    from PySide6.QtCore import Qt
+    K = Qt.Key
+    m = _video_with_subs(env)
+    vol = env.store.volume
+    assert _hl_text(m) is None
+    _keys(env.win, K.Key_Down)
+    assert _hl_text(m) == "Off"                                           # the first selectable row
+    _keys(env.win, K.Key_Down)
+    assert m.highlighted_item().tag == "External"
+    _keys(env.win, K.Key_Down, K.Key_Down)                                # past the 2nd external: the separator is skipped
+    assert _hl_text(m) == "Add subtitle file\u2026"
+    _keys(env.win, K.Key_Up, K.Key_Up, K.Key_Up, K.Key_Up)               # wraps from the first row to the last
+    assert _hl_text(m).startswith("Adjust timing")
+    _keys(env.win, K.Key_Home)
+    assert _hl_text(m) == "Off"
+    _keys(env.win, K.Key_End)
+    assert _hl_text(m).startswith("Adjust timing")
+    assert env.store.volume == vol                                        # Up / Down did not change the volume
+    got = []
+    m.chosen.connect(got.append)
+    _keys(env.win, K.Key_Home, K.Key_Down, K.Key_Return)                 # Enter activates the highlighted External row
+    assert len(got) == 1 and got[0][0] == "ext" and not m.is_open()
+
+
+def test_menu_space_activates_and_does_not_pause(env):
+    from PySide6.QtCore import Qt
+    m = _video_with_subs(env)
+    env.eng.clear_calls()
+    got = []
+    m.chosen.connect(got.append)
+    _keys(env.win, Qt.Key.Key_Down, Qt.Key.Key_Down, Qt.Key.Key_Space)
+    assert len(got) == 1 and got[0][0] == "ext" and not m.is_open()
+    assert "pause" not in env.eng.names() and "set_pause" not in env.eng.names()
+
+
+def test_menu_escape_closes(env):
+    from PySide6.QtCore import Qt
+    m = _video_with_subs(env)
+    _keys(env.win, Qt.Key.Key_Down, Qt.Key.Key_Escape)
+    assert not m.is_open()
+
+
+def test_menu_skips_disabled_rows(env):
+    from PySide6.QtCore import Qt
+    from tests.test_ui_subs import put
+    m = _video_with_subs(env, ("ar",))
+    gone = put(env, "gone.srt")
+    env.ctrl.add_subtitle_file(str(gone))
+    gone.unlink()                                                         # now a Missing (disabled) row
+    env.win.open_overlay_menu("cc")
+    assert any(i.disabled for i in m.items())
+    seen = []
+    for _ in range(6):
+        _keys(env.win, Qt.Key.Key_Down)
+        seen.append(m.highlighted_item())
+    assert all(not it.disabled and it.kind == "item" for it in seen)
+
+
+def test_delete_removes_the_highlighted_external_row(env):
+    from PySide6.QtCore import Qt
+    K = Qt.Key
+    m = _video_with_subs(env, ("ar", "en"))
+    n = len([i for i in m.items() if i.removable])
+    assert n == 2
+    _keys(env.win, K.Key_Down, K.Key_Delete)                              # on "Off": nothing to remove
+    assert len([i for i in m.items() if i.removable]) == 2
+    _keys(env.win, K.Key_Down, K.Key_Delete)
+    assert m.is_open() and len([i for i in m.items() if i.removable]) == 1
+    assert m.highlighted_item() is not None                               # the highlight stays in the list
+
+
+def test_long_menu_keys_scroll_the_highlight_into_view(qtbot):
+    from PySide6.QtCore import Qt
+    host, m = _long_menu(qtbot, 12, 0)
+    m.popup_above(600, 600)
+    m.handle_key(Qt.Key.Key_End)
+    last = next(n for n in range(len(m._rows) - 1, -1, -1) if m._rows[n][0].kind == "item")
+    assert m.highlighted_item().text == "Track 11" and _row_in_view(m, last)
+    m.handle_key(Qt.Key.Key_Home)
+    assert m._scroll == 0 and m.highlighted_item().text == "Track 0"
+    for _ in range(9):
+        m.handle_key(Qt.Key.Key_Down)
+    assert m.highlighted_item().text == "Track 9"
+    assert _row_in_view(m, next(n for n, (it, _r) in enumerate(m._rows) if it.text == "Track 9"))
