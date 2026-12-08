@@ -140,3 +140,9 @@ UI built (spec 13): `hplayer/ui/audio_stage.py` (stage, title block, `WaveformWi
 - **Live pulse (changed at the user's request 2026-12-06)**: the pulse is NOT derived from the peaks. `EngineProtocol.start_level_meter()` / `stop_level_meter()` add / remove the mpv audio filter `@lvl:lavfi=[astats=...]` (inserted BEFORE scaletempo2, `af pre`: mpv logs an error for a lavfi filter after a speed-changing one) and `PlayerEngine` polls `af-metadata/lvl` (`lavfi.astats.Overall.RMS_level`) every 40 ms on the Qt thread, emitting `level(float)` 0..1 (`core.waveform.db_to_level`: -60 dB to -10 dB). `WaveformWidget.on_level` feeds `core.waveform.LevelEnvelope` (attack 40 ms / release 300 ms, 60 fps). The filter exists only in Audio mode with the bars ready, animations on, window not minimised, file not ended; `level_at` stays for shape-only maths. `scripts/stress_level_meter.py` measures CPU and hunts crashes.
 - **Animations**: Windows "Animation effects" off makes every animation instant app-wide (`ui/motion.py`; `tests/test_motion_off.py`).
 - Test files: `scripts/make_test_media.py` writes `test_media/audio/` (mp3 / flac / m4a / mkv with and without cover, Arabic tags).
+
+## Licence
+
+7enaish Player is free software, licensed under the [GNU General Public License v3.0](LICENSE).
+© Henaish. It bundles third-party software under its own licences; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

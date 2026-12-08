@@ -34,7 +34,8 @@ a = Analysis(
     ["main.py"],
     pathex=[str(ROOT)],
     binaries=[(str(ROOT / "vendor" / "libmpv-2.dll"), ".")] + AV_BINARIES,   # -> _internal\libmpv-2.dll, av.libs\*.dll
-    datas=[(str(ROOT / "hplayer" / "assets"), "hplayer/assets")],      # fonts + icons (hplayer.paths.assets_dir)
+    datas=[(str(ROOT / "hplayer" / "assets"), "hplayer/assets"),
+           (str(ROOT / "LICENSE"), "."), (str(ROOT / "THIRD_PARTY_NOTICES.md"), ".")],      # fonts + icons (hplayer.paths.assets_dir)
     hiddenimports=["mpv", "PySide6.QtSvg", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets"] + AV_IMPORTS,
     hookspath=[],
     runtime_hooks=[],
