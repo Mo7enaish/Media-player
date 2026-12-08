@@ -327,6 +327,7 @@ class SpeedPill(_Fadable):
         self._fx = motion.ButtonFx(self.update)
         self._o = motion.Tween(0.0, self.update, self._done)
         self._s = motion.Tween(0.0, self.update)            # raw spring progress, scale = 0.6 + 0.4 * s
+        self.allowed = False                                 # only while the audio control row is shown (never in video mode)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.hide()
 
@@ -354,7 +355,8 @@ class SpeedPill(_Fadable):
             if changed:
                 self._s.set(0.0)                       # a new value pops in again (spring 0.6 -> 1)
             self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
-            self.show()
+            if self.allowed:
+                self.show()
             self._o.go(1.0, theme.MOTION_BADGE_FADE_MS, motion.OUT)
             self._s.go(1.0, theme.MOTION_BADGE_SCALE_IN_MS, motion.SPRING)
         else:
@@ -530,11 +532,13 @@ class AudioControlRow(QObject):
 
     def show_all(self) -> None:
         self._shown = True
+        self.pill.allowed = True
         self._apply_visibility()
         self.layout_now()
 
     def hide_all(self) -> None:
         self._shown = False
+        self.pill.allowed = False
         for w in self.widgets():
             w.hide()
 

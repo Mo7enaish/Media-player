@@ -578,3 +578,35 @@ def test_row_never_mirrors_for_rtl_titles(env):
     assert btn(env, "back").x() < btn(env, "play").x() < btn(env, "fwd").x()
     assert row(env).volume.x() < btn(env, "play").x() < btn(env, "gear").x()
     assert row(env).elapsed.x() < row(env).total.x()
+
+
+def test_speed_pill_never_shows_in_video_mode(env):
+    """Regression: changing speed while a VIDEO plays made the audio-mode pill appear above the timeline."""
+    env.open("b.mp4", VIDEO)
+    pill = row(env).pill
+    for s in (1.25, 1.5, 2.0):
+        env.ctrl.set_speed(s)
+        apply(env)
+        QApplication.processEvents()
+        assert not pill.isVisible(), f"pill visible in video mode at {s}x"
+    env.open("c.mp3")                                # back in audio mode the pill shows the current speed
+    env.ready()
+    apply(env)
+    QApplication.processEvents()
+    assert pill.isVisible() and pill.text() == "2\u00d7"
+    env.open("d.mp4", VIDEO)                         # and leaves with the row
+    QApplication.processEvents()
+    assert not pill.isVisible()
+
+
+def test_no_audio_row_widget_shows_in_video_mode_on_any_state_change(env):
+    env.open("b.mp4", VIDEO)
+    r = row(env)
+    env.ctrl.set_speed(1.5)
+    env.ctrl.set_volume(40)
+    env.ctrl.toggle_mute()
+    env.ctrl.toggle_pause()
+    apply(env)
+    settle(env)
+    QApplication.processEvents()
+    assert not [type(w).__name__ for w in r.widgets() if w.isVisible()]
