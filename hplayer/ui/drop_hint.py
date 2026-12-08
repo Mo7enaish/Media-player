@@ -5,7 +5,7 @@ Painted widget (no graphics effect over the GL surface): scrim, inset dashed acc
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -21,6 +21,8 @@ class DropHint(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._name = ""
+        self._text = theme.DROP_HINT_TEXT
+        self._radius = theme.RADIUS_VIDEO
         self._tw = motion.Tween(0.0, self.update, self._done)
         self.hide()
 
@@ -31,9 +33,15 @@ class DropHint(QWidget):
     def is_showing(self) -> bool:
         return self.isVisible() and self._tw.target > 0.0
 
-    def show_for(self, video_name: str) -> None:
+    def text(self) -> str:
+        return self._text
+
+    def show_for(self, video_name: str, text: str | None = None, region: QRect | None = None) -> None:
+        """Over the whole parent (the video), or over `region` only (the start screen's drop zone, 12.5)."""
         self._name = video_name
-        self.setGeometry(self.parentWidget().rect())
+        self._text = text or theme.DROP_HINT_TEXT
+        self._radius = theme.RADIUS_VIDEO if region is None else theme.START_DROP_RADIUS
+        self.setGeometry(self.parentWidget().rect() if region is None else region)
         self.show()
         self.raise_()
         self._tw.go(1.0, theme.MOTION_DROPHINT_MS, motion.OUT)
@@ -52,14 +60,14 @@ class DropHint(QWidget):
         r = QRectF(self.rect())
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(theme.DROP_HINT_BG)
-        p.drawRoundedRect(r, theme.RADIUS_VIDEO, theme.RADIUS_VIDEO)
+        p.drawRoundedRect(r, self._radius, self._radius)
         inset = theme.DROP_HINT_INSET
         pen = QPen(theme.ACCENT, theme.DROP_HINT_BORDER_W, Qt.PenStyle.DashLine)
         p.setPen(pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(r.adjusted(inset, inset, -inset, -inset), 14, 14)
         f = font(theme.DROP_HINT_PX, 600)
-        tw = QFontMetrics(f).horizontalAdvance(theme.DROP_HINT_TEXT)
+        tw = QFontMetrics(f).horizontalAdvance(self._text)
         w = 2 * theme.DROP_HINT_PILL_PAD_X + theme.DROP_HINT_ICON + 8 + tw
         pill = QRectF(r.center().x() - w / 2, r.center().y() - theme.DROP_HINT_PILL_H, w, theme.DROP_HINT_PILL_H)
         p.setPen(QPen(theme.BORDER, 1))
@@ -71,7 +79,7 @@ class DropHint(QWidget):
         p.setFont(f)
         p.setPen(theme.TEXT)
         p.drawText(QRectF(ix + theme.DROP_HINT_ICON + 8, pill.y(), tw + 2, pill.height()),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, theme.DROP_HINT_TEXT)
+                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self._text)
         if self._name:
             f2 = font(theme.DROP_HINT_SUB_PX, 400)
             p.setFont(f2)

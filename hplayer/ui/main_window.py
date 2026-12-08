@@ -149,6 +149,7 @@ class MainWindow(QWidget):
         ap.chosen.connect(self.controller.set_sub_encoding)
         self.sub_dialog = choose_sub_file                  # native single-file dialog (parent, title, dir) -> path; replaceable in tests
         self._hint = DropHint(self.surface)
+        self._start_hint = DropHint(self.start_widget)      # 12.5: subtitle-only drag on the start screen
 
         # ---- header menus (children of the window, below their header button) ----
         self._recent_sub = PopupMenu("submenu", self)
@@ -939,8 +940,13 @@ class MainWindow(QWidget):
         m = e.mimeData()
         if self._modal is None and self._dropped_paths(m):
             e.acceptProposedAction()
-            if self._sub_only_drag(m) and not self._start_visible and self.controller.current_path:
-                self._hint.show_for(os.path.basename(self.controller.current_path))
+            if self._sub_only_drag(m):
+                if not self._start_visible and self.controller.current_path:
+                    self._hint.show_for(os.path.basename(self.controller.current_path))
+                elif self._start_visible:
+                    drop = self.start_widget.geo().drop
+                    if drop is not None and not drop.isEmpty():
+                        self._start_hint.show_for("", theme.DROP_START_HINT, drop.toRect())
 
     def dragMoveEvent(self, e) -> None:
         m = e.mimeData()
@@ -949,10 +955,12 @@ class MainWindow(QWidget):
 
     def dragLeaveEvent(self, e) -> None:
         self._hint.hide_hint()
+        self._start_hint.hide_hint()
         super().dragLeaveEvent(e)
 
     def dropEvent(self, e) -> None:
         self._hint.hide_hint()
+        self._start_hint.hide_hint()
         if self._modal is not None:
             return
         paths = self._dropped_paths(e.mimeData())

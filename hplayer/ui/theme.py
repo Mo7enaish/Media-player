@@ -169,6 +169,7 @@ DROP_HINT_ICON = 18
 DROP_HINT_TEXT = "Drop to load subtitles"
 DROP_HINT_PX = 13
 DROP_HINT_SUB_PX = 12
+DROP_START_HINT = "Open a video first"
 DROP_START_TOAST = "Open a video first, then drop the subtitle file"
 HEADER_MENU_GAP = 4
 HEADER_MENU_TOP = 46

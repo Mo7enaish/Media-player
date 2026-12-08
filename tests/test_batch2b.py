@@ -29,3 +29,49 @@ def test_card_goes_stale_when_the_file_changes(env):
     assert sc.card_entries() == []                  # no "1 min left" with the old position
     assert [e.key.path for e in sc.recent_entries()] == [str(p)]
     assert sc.recent_entries()[0].position == 0.0
+
+
+# ---------------- #17 start-screen drop hint for a subtitle-only drag ----------------
+def _drag_mime(paths):
+    from PySide6.QtCore import QMimeData, QUrl
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
+    return mime
+
+
+def _enter(env, paths):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtGui import QDragEnterEvent
+    mime = _drag_mime(paths)
+    env.win.dragEnterEvent(QDragEnterEvent(QPoint(5, 5), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+                                           Qt.KeyboardModifier.NoModifier))
+    return mime
+
+
+def test_start_screen_hint_for_a_subtitle_only_drag(env):
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QDragLeaveEvent, QDropEvent
+    from hplayer.ui import motion, theme
+    f = env.tmp / "x.srt"
+    f.write_text("1\n")
+    v = env.tmp / "v.mkv"
+    v.write_bytes(b"x")
+    assert env.win._start_visible
+    hint = env.win._start_hint
+    _enter(env, [f])
+    motion.driver().finish_all()
+    assert hint.is_showing() and hint.text() == theme.DROP_START_HINT == "Open a video first"
+    assert hint.geometry() == env.win.start_widget.geo().drop.toRect()       # the dashed border sits on the drop zone
+    env.win.dragLeaveEvent(QDragLeaveEvent())
+    motion.driver().finish_all()
+    assert not hint.isVisible()
+    _enter(env, [f])
+    motion.driver().finish_all()
+    mime = _drag_mime([f])
+    env.win.dropEvent(QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+                                 Qt.KeyboardModifier.NoModifier))
+    motion.driver().finish_all()
+    assert not hint.isVisible()
+    _enter(env, [f, v])                                                      # a video in the drag: no hint
+    motion.driver().finish_all()
+    assert not hint.isVisible()
