@@ -263,8 +263,33 @@ class PopupMenu(QWidget):
         by = parent_menu.y() + SHADOW_MARGIN + item_rect.y()
         self._place(bx, by)
 
+    def _reveal(self, i: int, center: bool = False) -> None:
+        """Scroll the list so row `i` is inside the viewport (centred when `center` and the list allows)."""
+        if self._vp is None or self._scroll_max <= 0 or not (0 <= i < len(self._rows)):
+            return
+        it, r = self._rows[i]
+        if not it.scroll:
+            return
+        vp = self._vp
+        if center:
+            tgt = r.center().y() - vp.center().y()
+        elif r.top() - self._scroll < vp.top():
+            tgt = r.top() - vp.top()
+        elif r.bottom() - self._scroll > vp.bottom():
+            tgt = r.bottom() - vp.bottom()
+        else:
+            return
+        self._scroll = max(0, min(self._scroll_max, int(tgt)))
+        self._thumb.set(1.0)
+        self._thumb.go(0.0, theme.MOTION_SCROLLBAR_MS, motion.LINEAR)
+        self.update()
+
     def _show(self) -> None:
         was = self._open
+        if not was:                              # a fresh opening: the list starts at the selected row, not where it was left
+            self._scroll = 0
+            sel = next((n for n, (it, _r) in enumerate(self._rows) if it.scroll and it.checked), -1)
+            self._reveal(sel, center=True)
         self._open = True
         self._set_hover(-1)
         for t in self._hov + self._rmv + self._rmw:

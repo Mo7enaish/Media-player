@@ -75,3 +75,45 @@ def test_start_screen_hint_for_a_subtitle_only_drag(env):
     _enter(env, [f, v])                                                      # a video in the drag: no hint
     motion.driver().finish_all()
     assert not hint.isVisible()
+
+
+# ---------------- #18 a long menu opens scrolled to the selected row ----------------
+from hplayer.ui.menus import MenuItem  # noqa: E402
+
+
+def _long_menu(qtbot, n=12, checked=9):
+    from PySide6.QtWidgets import QWidget
+    from hplayer.ui.menus import MenuItem, PopupMenu
+    host = QWidget()
+    host.resize(1248, 716)
+    qtbot.addWidget(host)
+    host.show()
+    m = PopupMenu("track", host, title="Subtitles")
+    m.set_items([MenuItem(f"Track {i}", i, checked=i == checked, scroll=True) for i in range(n)])
+    return host, m
+
+
+def _row_in_view(m, i):
+    r = m._disp(i)
+    return m._vp.top() <= r.top() and r.bottom() <= m._vp.bottom()
+
+
+def test_menu_opens_scrolled_to_the_selected_row(qtbot):
+    host, m = _long_menu(qtbot, 12, 9)
+    m.popup_above(600, 600)
+    i = next(n for n, (it, _r) in enumerate(m._rows) if it.checked)
+    assert m._scroll_max > 0 and _row_in_view(m, i)
+    assert m._scroll == m._scroll_max                                    # near the end: clamped at the bottom
+    m.close_menu()
+    m.set_items([MenuItem(f"Track {i}", i, checked=i == 5, scroll=True) for i in range(12)])
+    m.popup_above(600, 600)
+    i = next(n for n, (it, _r) in enumerate(m._rows) if it.checked)
+    assert abs(m._disp(i).center().y() - m._vp.center().y()) <= 1       # in the middle: centred
+    m.close_menu()
+    m.set_items([MenuItem(f"Track {i}", i, checked=i == 0, scroll=True) for i in range(12)])
+    m.popup_above(600, 600)
+    assert m._scroll == 0                                                # a selected first row: top of the list
+    m.close_menu()
+    m.set_items([MenuItem(f"Track {i}", i, checked=i == 11, scroll=True) for i in range(12)])
+    m.popup_above(600, 600)
+    assert m._scroll == m._scroll_max and _row_in_view(m, 11 + 1)        # the last row (+ header): bottom of the list
