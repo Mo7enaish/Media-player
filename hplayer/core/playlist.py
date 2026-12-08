@@ -107,8 +107,8 @@ def build_selection(paths: list[str]) -> tuple[Playlist, bool]:
     run: list[PlaylistItem] = []
     any_folder = False
 
-    def key(p: str) -> str:
-        return os.path.normcase(p)
+    key = norm_key              # the same file / folder however it was spelled
+    placed: set[str] = set()    # files already in the list: the first placement (the parent folder's) wins
 
     def flush() -> None:
         if run:
@@ -133,11 +133,15 @@ def build_selection(paths: list[str]) -> tuple[Playlist, bool]:
             flush()
             base = os.path.basename(p.rstrip("\/")) or p
             for s in scans[key(p)].sections:
-                sections.append(Section(base if s.title is None else base + "\\" + s.title, s.items))
+                items = tuple(it for it in s.items if key(it.path) not in placed)
+                placed.update(key(it.path) for it in items)
+                if items:
+                    sections.append(Section(base if s.title is None else base + "\\" + s.title, items))
         elif key(p) not in done and is_media(p):
             if key(p) in seen:
                 continue
             done.add(key(p))
+            placed.add(key(p))
             run.append(PlaylistItem(p, os.path.basename(p)))
     flush()
     return Playlist(None, sections), any_folder

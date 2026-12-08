@@ -130,3 +130,34 @@ def test_scan_is_one_level_deep(tmp_path):
 def test_scan_media_only_two_levels_deep_is_empty(tmp_path):
     mk(tmp_path, ["Week 1/Deep/c.mp4", "x.txt"])
     assert len(scan_folder(str(tmp_path))) == 0
+
+
+def _tree(tmp_path):
+    root = tmp_path / "course"
+    (root / "week1").mkdir(parents=True)
+    (root / "a.mp4").write_bytes(b"x")
+    (root / "week1" / "b.mp4").write_bytes(b"x")
+    return root
+
+
+def _paths(pl):
+    return [it.path for it in pl.items]
+
+
+def test_selection_of_folder_and_its_subfolder_lists_files_once(tmp_path):
+    """QA #13: the parent's section placement wins."""
+    from hplayer.core.playlist import build_selection
+    root = _tree(tmp_path)
+    pl, any_folder = build_selection([str(root), str(root / "week1")])
+    assert any_folder
+    assert _paths(pl) == [str(root / "a.mp4"), str(root / "week1" / "b.mp4")]
+    assert [s.title for s in pl.sections] == ["course", "course\week1"]
+
+
+def test_selection_with_the_same_folder_twice_or_other_spelling(tmp_path):
+    from hplayer.core.playlist import build_selection
+    root = _tree(tmp_path)
+    pl, _ = build_selection([str(root), str(root).upper(), str(root / "week1" / ".." )])
+    assert len(pl) == 2
+    pl, _ = build_selection([str(root / "week1"), str(root), str(root / "week1")])
+    assert _paths(pl) == [str(root / "a.mp4"), str(root / "week1" / "b.mp4")]
