@@ -273,6 +273,7 @@ class WaveformService(QObject):
         self._result: tuple[str, list[float]] | None = None
         self._failed: dict[str, str] = {}
         self._inflight: str | None = None
+        self._inflight_ev: threading.Event | None = None   # token of the job that owns `_inflight` (a superseded job must not clear it)
         self.decodes = 0                          # decoder calls that finished (diagnostics / tests)
 
     # ---- main-thread API ----
@@ -333,7 +334,7 @@ class WaveformService(QObject):
             return key
         with self._lock:
             self._inflight = key
-            ev = self._cancel
+            ev = self._inflight_ev = self._cancel
         self._q.put(("peaks", path, key, ev))
         self._ensure_thread()
         return key
@@ -353,6 +354,7 @@ class WaveformService(QObject):
             self._current = None
             self._result = None
             self._inflight = None
+            self._inflight_ev = None
             self._cancel.set()
             self._cancel = threading.Event()
 
@@ -427,25 +429,28 @@ class WaveformService(QObject):
             except Exception:
                 pass
 
+    def _release(self, key: str, ev: threading.Event) -> None:
+        """The job (key, ev) is over: clear the in-flight mark only if THIS job owns it. Caller holds the lock."""
+        if self._inflight == key and self._inflight_ev is ev:
+            self._inflight = None
+            self._inflight_ev = None
+
     def _do_peaks(self, path: str, key: str, ev: threading.Event) -> None:
         with self._lock:
             if key != self._current or ev.is_set():
-                if self._inflight == key:
-                    self._inflight = None
+                self._release(key, ev)
                 return                           # superseded while queued
         try:
             peaks, dur = self._decoder(path, self._n, ev.is_set)
             self.decodes += 1
         except Cancelled:
             with self._lock:
-                if self._inflight == key and key != self._current:
-                    self._inflight = None
+                self._release(key, ev)
             return
         except Exception as e:                   # WaveformError or anything unexpected: a clean failure
             reason = str(e) or e.__class__.__name__
             with self._lock:
-                if self._inflight == key:
-                    self._inflight = None
+                self._release(key, ev)
                 current = key == self._current and not ev.is_set()
                 if current:
                     self._failed[key] = reason
@@ -454,8 +459,7 @@ class WaveformService(QObject):
             return
         self._write_cache(path, key, peaks, dur)
         with self._lock:
-            if self._inflight == key:
-                self._inflight = None
+            self._release(key, ev)
             current = key == self._current and not ev.is_set()
             if current:
                 self._result = (key, peaks)

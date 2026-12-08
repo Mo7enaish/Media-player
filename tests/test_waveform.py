@@ -644,3 +644,37 @@ def test_controller_audio_mode_fake_engine(qapp, tmp_path):
     ctrl.stop()
     assert not ctrl.audio_mode and ev[-1] == (False, {})
     assert FakeEngine().media_info()["audio_only"] is False     # protocol default keeps old engines working
+
+
+def test_superseded_job_does_not_clear_the_inflight_flag_of_the_new_job(qapp, tmp_path):
+    """QA #20e: A runs, the user goes to B and back to A; when the OLD A job finishes it must not mark the NEW A job
+    (same key) as not running, or the next request would queue a duplicate decode."""
+    gates = [threading.Event(), threading.Event()]
+    calls = []
+
+    def decoder(path, n, cancelled):
+        calls.append(os.path.basename(path))
+        i = len(calls) - 1
+        if i < len(gates):
+            assert gates[i].wait(10)
+        if i == 0:
+            raise WaveformError("old job died")          # nothing reaches the cache: a duplicate would really decode
+        return [0.5] * n, 1.0
+
+    svc = WaveformService(tmp_path / "wf", decoder, enabled=True)
+    try:
+        a, b = mkfile(tmp_path, "a.mp3"), mkfile(tmp_path, "b.mp3", 200)
+        svc.request(a)                                   # job 1 (A): decoding, blocked
+        assert pump(qapp, lambda: len(calls) == 1)
+        svc.request(b)                                   # supersedes A (cancel set, but the fake decoder ignores it)
+        svc.request(a)                                   # back to A: a new A job is queued
+        gates[0].set()                                   # the OLD A job finishes now
+        assert pump(qapp, lambda: len(calls) == 2)       # the new A job is decoding (B was skipped as superseded)
+        svc.request(a)                                   # the UI asks again: must be de-duplicated
+        gates[1].set()
+        settle(qapp, 0.5)
+        assert calls == ["a.mp3", "a.mp3"], calls
+    finally:
+        for g in gates:
+            g.set()
+        svc.shutdown()
