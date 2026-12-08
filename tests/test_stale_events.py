@@ -65,6 +65,7 @@ def test_stale_position_while_b_still_loading_is_ignored(env):
 
 def test_current_generation_error_still_retries_in_software(env):
     a, b, ga = two_files(env)
+    env.eng.fake_loaded(200.0)                       # B's own load, then its decoder dies
     env.eng.fake_error("B failed")                   # current generation
     assert env.eng.of("load")[-1][1]["hwdec"] is False
 
