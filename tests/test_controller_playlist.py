@@ -278,3 +278,50 @@ def test_reopen_folder_with_vanished_last_file_falls_back_to_first_unfinished(en
     env.store.put_playlist(PlaylistEntry(os.path.abspath(f), os.path.join(f, "gone.mp4"), 1.0, 3, 0))
     env.ctrl.open_folder(f)
     assert loaded_paths(env) == [ps[0]]
+
+
+# ---- N/P skip files that vanished (QA #2) ----
+def osd_texts(env):
+    return [a[0] for a, k in env.eng.of("show_osd")]
+
+
+def test_next_skips_missing_files_with_osd(env):
+    f, ps = folder(env, ("1.mp4", "2.mp4", "3.mp4", "4.mp4"))
+    env.ctrl.open_folder(f)
+    load(env)
+    os.remove(ps[1])
+    os.remove(ps[2])
+    env.eng.clear_calls()
+    env.ctrl.next()
+    assert loaded_paths(env) == [ps[3]] and env.ctrl.playlist_index == 3
+    assert env.missing == []
+    load(env)
+    assert "Skipped 2 missing files" in osd_texts(env)[0]
+
+
+def test_previous_skips_missing_file_and_names_it(env):
+    f, ps = folder(env, ("1.mp4", "2.mp4", "3.mp4"))
+    env.ctrl.open_folder(f)
+    load(env)
+    env.ctrl.next()
+    load(env)
+    env.ctrl.next()
+    load(env)
+    os.remove(ps[1])
+    env.eng.clear_calls()
+    env.ctrl.previous()
+    assert loaded_paths(env) == [ps[0]] and env.missing == []
+    load(env)
+    assert "Skipped missing file: 2.mp4" in osd_texts(env)[0]
+
+
+def test_next_with_only_missing_files_left_shows_the_dialog_once(env):
+    f, ps = folder(env, ("1.mp4", "2.mp4", "3.mp4"))
+    env.ctrl.open_folder(f)
+    load(env)
+    os.remove(ps[1])
+    os.remove(ps[2])
+    env.eng.clear_calls()
+    env.ctrl.next()
+    assert env.eng.count("load") == 0 and env.ctrl.playlist_index == 0
+    assert len(env.missing) == 1 and env.missing[0].key.path == ps[1]

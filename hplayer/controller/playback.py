@@ -516,12 +516,30 @@ class PlaybackController(QObject):
         self._load(pl.item(index).path, True, pl, index)
 
     def next(self) -> None:
-        if self._playlist is not None:
-            self.jump_to(self._pl_index + 1)       # no-op past the last file
+        self._step(1)                              # no-op past the last file
 
     def previous(self) -> None:
-        if self._playlist is not None:
-            self.jump_to(self._pl_index - 1)       # no-op before the first file
+        self._step(-1)                             # no-op before the first file
+
+    def _step(self, direction: int) -> None:
+        """N / P: the nearest PLAYABLE file in the direction of travel; files that vanished are skipped (OSD). Only when
+        nothing playable is left that way does the File-not-found dialog appear, once, for the nearest missing file."""
+        pl = self._playlist
+        if pl is None or self._prompt_open:
+            return
+        skipped: list[str] = []
+        i = self._pl_index + direction
+        while 0 <= i < len(pl):
+            path = pl.item(i).path
+            if os.path.isfile(path):
+                if self._load(path, True, pl, i) and skipped:
+                    self._fs_osd = (f"Skipped missing file: {os.path.basename(skipped[0])}" if len(skipped) == 1
+                                    else f"Skipped {len(skipped)} missing files")
+                return
+            skipped.append(path)
+            i += direction
+        if skipped:
+            self.missing_file.emit(self._missing_entry(skipped[0]))
 
     def restart_from_zero(self) -> None:
         if self._can_transport():
