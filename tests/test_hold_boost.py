@@ -242,25 +242,31 @@ def test_space_autorepeat_is_ignored(env, qtbot):
     assert spd(env) == [2.0, 1.0] and env.eng.count("play") == 0
 
 
-def test_space_hold_while_paused_does_nothing_special_release_plays(env, qtbot):
+def _set_mode(env, mode):
     env.open()
-    env.ctrl.toggle_pause()
+    if mode == "paused":
+        env.ctrl.toggle_pause()
+    elif mode != "1x":
+        env.ctrl.set_speed(float(mode.rstrip("x")))
     env.eng.clear_calls()
-    kdown(env)
-    qtbot.wait(WAIT)
-    assert spd(env) == []
-    kup(env)
-    assert env.eng.count("play") == 1 and spd(env) == []
 
 
-def test_space_hold_at_2x_does_nothing_release_toggles_as_tap(env, qtbot):
-    env.open()
-    env.ctrl.set_speed(2.0)
-    env.eng.clear_calls()
+@pytest.mark.parametrize("mode", ["1x", "2x", "4x", "paused"])
+def test_space_hold_never_toggles_on_release(env, qtbot, mode):
+    """HOLD rule: a hold (> hold_ms) never pauses / plays on release, boost or not. Only a short tap toggles."""
+    _set_mode(env, mode)
     kdown(env)
     qtbot.wait(WAIT)
     kup(env)
-    assert spd(env) == [] and env.eng.count("pause") == 1
+    assert env.eng.count("pause") == 0 and env.eng.count("play") == 0
+
+
+@pytest.mark.parametrize("mode", ["1x", "2x", "4x", "paused"])
+def test_space_tap_still_toggles_in_every_mode(env, qtbot, mode):
+    _set_mode(env, mode)
+    kdown(env)
+    kup(env)
+    assert env.eng.count("pause" if mode != "paused" else "play") == 1
 
 
 def test_arabic_layout_physical_space(env, qtbot):
@@ -362,15 +368,21 @@ def test_small_movement_within_slop_keeps_hold(env, qtbot):
     assert spd(env) == [2.0, 1.0]
 
 
-def test_mouse_hold_while_paused_is_a_normal_click(env, qtbot):
-    env.open()
-    env.ctrl.toggle_pause()
-    env.eng.clear_calls()
+@pytest.mark.parametrize("mode", ["1x", "2x", "4x", "paused"])
+def test_mouse_hold_never_toggles_on_release(env, qtbot, mode):
+    _set_mode(env, mode)
     mdown(env)
     qtbot.wait(WAIT)
     mup(env)
-    assert spd(env) == []
-    qtbot.waitUntil(lambda: env.eng.count("play") == 1, timeout=1000)
+    qtbot.wait(WAIT)                                         # past the single-click wait
+    assert env.eng.count("pause") == 0 and env.eng.count("play") == 0
+
+
+@pytest.mark.parametrize("mode", ["1x", "2x", "4x", "paused"])
+def test_mouse_tap_still_clicks_in_every_mode(env, qtbot, mode):
+    _set_mode(env, mode)
+    QTest.mouseClick(env.win.surface, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos(env))
+    qtbot.waitUntil(lambda: env.eng.count("pause" if mode != "paused" else "play") == 1, timeout=1000)
 
 
 def test_mouse_press_on_controls_does_not_start_hold(env, qtbot):

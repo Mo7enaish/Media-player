@@ -191,6 +191,7 @@ class MainWindow(QWidget):
         self._space_down = False        # a Space press is in progress (its release decides tap vs hold)
         self._mouse_down = False        # a left press on the video is in progress
         self._mouse_origin = QPoint()
+        self._hold_fired = False        # the hold time elapsed during this press (a boost may not have been possible)
         self._hold_boosted = False      # the boost was started by this press: the release must not toggle / click
         self._swallow_click = False     # the next clicked() is the end of a hold: not a click
 
@@ -1007,21 +1008,27 @@ class MainWindow(QWidget):
     # ---- hold = temporary 2x (Space / left mouse button) ----
     def _hold_start(self) -> None:
         self._hold_boosted = False
+        self._hold_fired = False
         if self._modal is None and not self._start_visible:
             self._hold_timer.start(self.hold_ms)
 
     def _hold_fire(self) -> None:
-        if (self._space_down or self._mouse_down) and self.controller.begin_hold_boost():
+        if not (self._space_down or self._mouse_down):
+            return
+        self._hold_fired = True             # it IS a hold now, whether or not a boost runs (2x or faster, paused)
+        if self.controller.begin_hold_boost():
             self._hold_boosted = True
             self.vis.key_pressed()          # counts as activity; normal auto-hide rules apply
 
     def _hold_end(self) -> bool:
-        """Release of Space / the button: stop the timer, restore the speed. True if a boost had run."""
+        """Release of Space / the button: stop the timer, restore the speed. True if it was a hold (longer than
+        hold_ms): a hold never toggles pause / clicks on release, even when no boost ran."""
         self._hold_timer.stop()
         boosted, self._hold_boosted = self._hold_boosted, False
+        fired, self._hold_fired = self._hold_fired, False
         if boosted:
             self.controller.end_hold_boost()
-        return boosted
+        return boosted or fired
 
     def _cancel_hold(self) -> None:
         """Abort a press in progress (focus lost, menu / modal / panel opened, fullscreen toggled, close):
