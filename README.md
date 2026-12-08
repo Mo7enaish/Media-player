@@ -58,9 +58,9 @@ Sidecar files (same name, or in Subs / Subtitles folders) are listed in the CC m
 ## Shortcuts
 | Key | Action |
 |---|---|
-| Space / click | Play / pause (on release of a short press) |
-| Hold Space / hold left click | 2x while held (temporary; user request 2026-12-06); a persistent "2x >>" mark shows top-centre until release |
-| Double-click, F | Fullscreen (Esc leaves) |
+| Space / click | Play / pause, instantly on the press; a flash icon shows the new state in the video centre (not in audio mode; user request 2026-12-08) |
+| Hold Space / hold left click (over 0.3 s) | Playing at 2x while held (temporary; user request 2026-12-06); release restores the speed, never toggles; a persistent "2x >>" mark shows top-centre until release |
+| Double-click, F | Fullscreen (Esc leaves); a double-click leaves play / pause as it was |
 | Left / Right | -5 s / +5 s |
 | Shift+Left / Shift+Right | -30 s / +30 s |
 | Control-bar skip buttons | -5 s / +5 s |
