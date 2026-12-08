@@ -20,6 +20,88 @@ BTN_ACTIVE_ALPHA = theme.BTN_ACTIVE_BG.alphaF()
 BUTTONS = ("prev", "play", "next", "back", "fwd", "volume", "playlist", "audio", "cc", "settings", "fs")
 
 
+# ---- painters shared with the audio-mode control row (audio_controls.py) ----
+def press_transform(p: QPainter, r, fx: motion.ButtonFx) -> None:
+    """Scale the painter about the centre of `r` by the button's press scale (1 -> 0.92 in 80 ms)."""
+    sc = fx.scale()
+    if sc != 1.0:
+        c = QRectF(r).center()
+        p.translate(c.x(), c.y())
+        p.scale(sc, sc)
+        p.translate(-c.x(), -c.y())
+
+
+def begin_button(p: QPainter, r, fx: motion.ButtonFx, bg: QColor | None = None) -> None:
+    """Open a button's transform (press scale about its centre) and draw its hover / active background (§11).
+    Pair with `p.restore()`. `bg` is a scratch white QColor reused between calls."""
+    p.save()
+    r = QRectF(r)
+    press_transform(p, r, fx)
+    a = max(theme.MOTION_BTN_HOVER_ALPHA * fx.hover.value, BTN_ACTIVE_ALPHA * fx.act.value)
+    if a > 0.004:
+        col = bg if bg is not None else QColor(255, 255, 255)
+        col.setAlpha(int(a * 255 + 0.5))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(col)
+        p.drawRoundedRect(r, theme.RADIUS_BUTTON, theme.RADIUS_BUTTON)
+
+
+def paint_playpause(p: QPainter, center, size: float, q: float, color: QColor) -> None:
+    """Play / pause cross-fade: both icons scale 0.6 <-> 1 (prototype `.ico-pause` / `.ico-play`); q = 1 shows pause."""
+    for svg, k in (("pause", q), ("play", 1.0 - q)):
+        op = motion.OUT(k)
+        if op <= 0.0:
+            continue
+        sc = theme.MOTION_PLAYPAUSE_SCALE + (1.0 - theme.MOTION_PLAYPAUSE_SCALE) * motion.ENTER(k)
+        p.save()
+        p.setOpacity(p.opacity() * op)
+        p.translate(center.x() + 0.5, center.y() + 0.5)
+        p.scale(sc, sc)
+        half = size / 2
+        paint_icon(p, svg, QRectF(-half, -half, size, size), color)
+        p.restore()
+
+
+def paint_rotated_icon(p: QPainter, name: str, center, size: float, deg: float, color: QColor) -> None:
+    """An icon turned by `deg` about its centre (the gear while its menu is open)."""
+    p.save()
+    p.translate(center.x() + 0.5, center.y() + 0.5)
+    p.rotate(deg)
+    paint_icon(p, name, QRectF(-size / 2, -size / 2, size, size), color)
+    p.restore()
+
+
+def paint_volume_slider(p: QPainter, sr: QRect, openness: float, volume: int, slider_w: int) -> None:
+    """Volume slider: `track` grows from 0 to `slider_w` px with the hover; filled part in `text` (3 px tall)."""
+    if openness <= 0.0:
+        return
+    sw = slider_w * openness
+    fw = sr.width() * max(0, min(100, volume)) / 100.0
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(theme.TRACK)
+    track = QRectF(sr.x(), sr.y(), sw, sr.height())
+    p.drawRoundedRect(track, 2, 2)
+    if fw > 0:
+        p.setClipRect(track)
+        p.setBrush(theme.TEXT)
+        p.drawRoundedRect(QRectF(sr.x(), sr.y(), fw, sr.height()), 2, 2)
+    p.restore()
+
+
+def tooltip_text(name: str, playing: bool = False, speed: float = 1.0, fullscreen: bool = False) -> str:
+    """Tooltip "Name (key)" of a control (shared by the player bar and the audio-mode row)."""
+    if name == "play":
+        return "Pause (Space)" if playing else "Play (Space)"
+    if name == "settings":
+        return "Settings" if abs(speed - 1.0) < 1e-9 else f"Settings — speed {speed:g}×"
+    if name == "fs":
+        return "Exit fullscreen (F)" if fullscreen else "Fullscreen (F)"
+    return {"prev": "Previous (P)", "next": "Next (N)", "playlist": "Playlist (L)",
+            "back": f"Back {theme.SKIP_BUTTON_S} s", "fwd": f"Forward {theme.SKIP_BUTTON_S} s",
+            "volume": "Volume (M)", "audio": "Audio track (A)", "cc": "Subtitles (J)"}[name]
+
+
 class ControlBar(QWidget):
     play_pause = Signal()
     back30 = Signal()
@@ -34,6 +116,7 @@ class ControlBar(QWidget):
     prev_file = Signal()
     next_file = Signal()
     playlist_toggled = Signal()
+    remaining_changed = Signal(bool)                  # the elapsed <-> remaining toggle (shared with the audio-mode time row)
 
     _SIGNALS = {"play": "play_pause", "back": "back30", "fwd": "fwd30", "volume": "mute_toggled",
                 "audio": "audio_menu", "cc": "sub_menu", "settings": "speed_menu", "fs": "fullscreen",
@@ -117,6 +200,15 @@ class ControlBar(QWidget):
         if self._dur:
             w += fm.horizontalAdvance(" / " + format_time(self._dur, hours=self._dur >= 3600))
         return QRect(self.time_origin_x(), 0, w + 2, self.height())
+
+    def remaining(self) -> bool:
+        return self._show_remaining
+
+    def set_remaining(self, b: bool) -> None:
+        if b != self._show_remaining:
+            self._show_remaining = b
+            self.update()
+            self.remaining_changed.emit(b)
 
     def set_time(self, position: float, duration: float | None) -> None:
         self._pos, self._dur = position, duration
@@ -268,15 +360,7 @@ class ControlBar(QWidget):
 
     # ---- tooltips ----
     def tooltip_for(self, name: str) -> str:
-        if name == "play":
-            return "Pause (Space)" if self._playing else "Play (Space)"
-        if name == "settings":
-            return "Settings" if abs(self._speed - 1.0) < 1e-9 else f"Settings \u2014 speed {self._speed:g}\u00d7"
-        if name == "fs":
-            return "Exit fullscreen (F)" if self._fullscreen else "Fullscreen (F)"
-        return {"prev": "Previous (P)", "next": "Next (N)", "playlist": "Playlist (L)",
-                "back": f"Back {theme.SKIP_BUTTON_S} s", "fwd": f"Forward {theme.SKIP_BUTTON_S} s",
-                "volume": "Volume (M)", "audio": "Audio track (A)", "cc": "Subtitles (J)"}[name]
+        return tooltip_text(name, self._playing, self._speed, self._fullscreen)
 
     def event(self, e) -> bool:
         from PySide6.QtCore import QEvent
@@ -305,21 +389,7 @@ class ControlBar(QWidget):
 
         def begin(name: str) -> None:
             """Open the button's transform (press scale) and draw its hover / active background."""
-            fx = self._fx[name]
-            r = rects[name]
-            p.save()
-            sc = fx.scale()
-            if sc != 1.0:
-                cx, cy = r.x() + r.width() / 2, r.y() + r.height() / 2
-                p.translate(cx, cy)
-                p.scale(sc, sc)
-                p.translate(-cx, -cy)
-            a = max(theme.MOTION_BTN_HOVER_ALPHA * fx.hover.value, BTN_ACTIVE_ALPHA * fx.act.value)
-            if a > 0.004:
-                self._bg.setAlpha(int(a * 255 + 0.5))
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(self._bg)
-                p.drawRoundedRect(QRectF(r), theme.RADIUS_BUTTON, theme.RADIUS_BUTTON)
+            begin_button(p, rects[name], self._fx[name], self._bg)
 
         def end() -> None:
             p.restore()
@@ -334,21 +404,7 @@ class ControlBar(QWidget):
 
         # play / pause: cross-fade, both icons scale 0.6 <-> 1 (prototype: .ico-pause / .ico-play)
         begin("play")
-        pr = rects["play"]
-        pc = QRectF(pr).center()
-        q = self._pp.value
-        for svg, k in (("pause", q), ("play", 1.0 - q)):
-            op = motion.OUT(k)
-            if op <= 0.0:
-                continue
-            sc = theme.MOTION_PLAYPAUSE_SCALE + (1.0 - theme.MOTION_PLAYPAUSE_SCALE) * motion.ENTER(k)
-            p.save()
-            p.setOpacity(p.opacity() * op)
-            p.translate(pc.x() + 0.5, pc.y() + 0.5)
-            p.scale(sc, sc)
-            half = theme.ICON_PLAY / 2
-            paint_icon(p, svg, QRectF(-half, -half, theme.ICON_PLAY, theme.ICON_PLAY), theme.TEXT)
-            p.restore()
+        paint_playpause(p, QRectF(rects["play"]).center(), theme.ICON_PLAY, self._pp.value, theme.TEXT)
         end()
 
         for name, svg in (("back", "back-30"), ("fwd", "fwd-30")):
@@ -366,21 +422,7 @@ class ControlBar(QWidget):
         end()
 
         # volume slider: grows from 0 to 64 px (+ 10 px margin) while the button or slider is hovered
-        v = self._vol.value
-        if v > 0.0:
-            sr = self.slider_rect()
-            sw = theme.VOL_SLIDER_W * v
-            fw = sr.width() * max(0, min(100, self._volume)) / 100.0
-            p.save()
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(theme.TRACK)
-            track = QRectF(sr.x(), sr.y(), sw, sr.height())
-            p.drawRoundedRect(track, 2, 2)
-            if fw > 0:
-                p.setClipRect(track)
-                p.setBrush(theme.TEXT)
-                p.drawRoundedRect(QRectF(sr.x(), sr.y(), fw, sr.height()), 2, 2)
-            p.restore()
+        paint_volume_slider(p, self.slider_rect(), self._vol.value, self._volume, theme.VOL_SLIDER_W)
 
         # time: "42:10" in text, " / 1:48:32" in muted
         hours = bool(self._dur and self._dur >= 3600)
@@ -419,15 +461,9 @@ class ControlBar(QWidget):
 
         begin("settings")
         r = rects["settings"]
-        gv = self._gear.value
-        if gv != 0.0:
-            c = QRectF(r).center()
-            p.save()
-            p.translate(c.x() + 0.5, c.y() + 0.5)
-            p.rotate(theme.MOTION_GEAR_DEG * gv)
-            half = theme.ICON_SETTINGS / 2
-            paint_icon(p, "settings", QRectF(-half, -half, theme.ICON_SETTINGS, theme.ICON_SETTINGS), theme.TEXT)
-            p.restore()
+        if self._gear.value != 0.0:
+            paint_rotated_icon(p, "settings", QRectF(r).center(), theme.ICON_SETTINGS,
+                               theme.MOTION_GEAR_DEG * self._gear.value, theme.TEXT)
         else:
             icon("settings", "settings", theme.ICON_SETTINGS)
         bo = self._badge_o.value
@@ -482,8 +518,7 @@ class ControlBar(QWidget):
             if self._press is not None:
                 self._fx[self._press].set_press(True)
             elif self._dur and self._time_rect().contains(pos):
-                self._show_remaining = not self._show_remaining   # click the time: elapsed <-> remaining
-                self.update()
+                self.set_remaining(not self._show_remaining)       # click the time: elapsed <-> remaining
         e.accept()
 
     def mouseMoveEvent(self, e) -> None:

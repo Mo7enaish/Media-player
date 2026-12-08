@@ -91,6 +91,7 @@ class PopupMenu(QWidget):
         self._rmv: list[motion.Tween] = []      # remove-x visibility per row
         self._rmw: list[motion.Tween] = []      # remove-x hover wash per row
         self._rm_hot = -1
+        self._max_h: int | None = None          # audio mode (13.15): the box is at most this tall, the list scrolls inside
         self._vp: QRect | None = None           # viewport of the scrolling list (menu coords)
         self._scroll = 0
         self._scroll_max = 0
@@ -111,6 +112,21 @@ class PopupMenu(QWidget):
 
     def items(self) -> list[MenuItem]:
         return list(self._items)
+
+    def natural_height(self) -> int:
+        """Height of the box with every row visible (no height limit)."""
+        keep, self._max_h = self._max_h, 10 ** 6
+        self._build()
+        h = self._box_h
+        self._max_h = keep
+        self._build()
+        return h
+
+    def set_max_height(self, h: int | None) -> None:
+        """Limit the box height; rows marked `scroll=True` then scroll inside a shorter viewport (13.15, 640x360)."""
+        if h != self._max_h:
+            self._max_h = h
+            self._build()
 
     def _sep_margins(self) -> tuple[int, int]:
         if self.variant == "track":
@@ -159,9 +175,15 @@ class PopupMenu(QWidget):
         self._vp = None
         self._scroll_max = 0
         idx = [i for i, (it, _) in enumerate(rows) if it.scroll]
-        if len(idx) > theme.MENU_ROWS_MAX:
+        vis_n = theme.MENU_ROWS_MAX
+        if self._max_h is not None and idx:
+            vis_n = len(idx)
+            last = rows[idx[-1]][1].bottom() + 1
+            while vis_n > 1 and y + pad - (last - (rows[idx[vis_n - 1]][1].bottom() + 1)) > self._max_h:
+                vis_n -= 1
+        if len(idx) > vis_n:
             top = rows[idx[0]][1].y()
-            vp_bottom = rows[idx[theme.MENU_ROWS_MAX - 1]][1].bottom() + 1
+            vp_bottom = rows[idx[vis_n - 1]][1].bottom() + 1
             excess = rows[idx[-1]][1].bottom() + 1 - vp_bottom
             for k in range(idx[-1] + 1, len(rows)):
                 rows[k] = (rows[k][0], rows[k][1].translated(0, -excess))
