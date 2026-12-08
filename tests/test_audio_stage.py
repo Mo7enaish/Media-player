@@ -470,6 +470,31 @@ def test_drag_outside_clamps_to_ends(env):
     assert env.seeks()[-1] == pytest.approx(0)
 
 
+def test_seek_at_the_right_end_stays_one_second_before_the_end(env):
+    """QA #8: a click or drag at / past the last bar must not seek to EOF (that auto-advances a playlist)."""
+    env.open()
+    env.ready()
+    w = env.wave
+    for pos in (env.pos(1.0), QPoint(w.width() + 400, 10)):
+        env.eng.clear_calls()
+        QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=pos)
+        assert env.seeks() and env.seeks()[-1] == pytest.approx(DUR - 1.0)
+    env.eng.clear_calls()
+    QTest.mousePress(w, Qt.MouseButton.LeftButton, pos=env.pos(0.5))
+    QTest.mouseMove(w, QPoint(w.width() + 400, 10))
+    QTest.mouseRelease(w, Qt.MouseButton.LeftButton, pos=QPoint(w.width() + 400, 10))
+    assert env.seeks() and max(env.seeks()) <= DUR - 1.0 + 1e-9 and env.seeks()[-1] == pytest.approx(DUR - 1.0)
+    # the left end and a very short file stay >= 0
+    env.eng.clear_calls()
+    QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=env.pos(0.0))
+    assert env.seeks()[-1] == pytest.approx(0, abs=1)
+    env.open("tiny.mp3", dur=0.5)
+    env.ready()
+    env.eng.clear_calls()
+    QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=env.pos(1.0))
+    assert env.seeks()[-1] == 0.0
+
+
 def test_hover_tooltip_text_and_position(env):
     env.open()
     env.ready()

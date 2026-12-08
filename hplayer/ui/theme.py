@@ -449,5 +449,6 @@ AUDIO_PANEL_MARGIN_IN_MS = MOTION_PANEL_SLIDE_IN_MS   # block side margin when t
 AUDIO_PANEL_MARGIN_OUT_MS = MOTION_PANEL_OUT_MS
 AUDIO_WAVE_FADE_OUT_MS = 100                      # waveform fade-out, re-flow while invisible, fade-in
 AUDIO_WAVE_FADE_IN_MS = 160
+AUDIO_SEEK_END_GUARD_S = 1.0                      # QA #8: waveform seeks stop this far before the end
 AUDIO_FAIL_OSD = "Waveform unavailable"
 AUDIO_COVER_WAIT_MS = 1500                        # an announced cover that never arrives: show the tile

@@ -429,6 +429,14 @@ class WaveformWidget(QWidget):
         """Time under widget-local logical x (clamped to the first / last bar)."""
         return self._bl.x_to_time(self._dev_x(x), self._dur)
 
+    def seek_time_at(self, x: float) -> float:
+        """The time a click / drag at widget-local x seeks to: `time_at`, but never closer than 1 s to the end (a seek
+        to exactly the duration is EOF and auto-advances a playlist; QA #8) and never below 0."""
+        t = self.time_at(x)
+        if self._dur:
+            t = min(t, self._dur - theme.AUDIO_SEEK_END_GUARD_S)
+        return max(0.0, t)
+
     def _stage_x(self, x: float) -> float:
         bl = self._bl
         dx = max(float(bl.x0), min(bl.x0 + bl.row_w, self._dev_x(x)))
@@ -467,10 +475,9 @@ class WaveformWidget(QWidget):
                 self._env.value = 0.0
                 self.drag_started.emit()
             if self._dragging:
-                t = self.time_at(x)
-                self._t = t
+                self._t = self.time_at(x)                  # the playhead follows the pointer exactly
                 self._moved(True)
-                self.drag_moved.emit(t)
+                self.drag_moved.emit(self.seek_time_at(x))
         e.accept()
 
     def mousePressEvent(self, e) -> None:
@@ -491,7 +498,7 @@ class WaveformWidget(QWidget):
             return
         self._pressed = False
         x = e.position().x()
-        t = self.time_at(x)
+        t = self.seek_time_at(x)
         if self._dragging:
             self._dragging = False
             self._apply_cursor()
