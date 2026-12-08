@@ -195,3 +195,21 @@ def test_size_grows_text_for_ass_and_srt(rig, name):
     time.sleep(0.5)
     two = bright_pixels(rig.m) - base
     assert one > 0 and two > 1.8 * one, (one, two)
+
+
+RU_SENTENCE = "Привет, мир! Это проверка перевода"
+
+
+def test_cyrillic_cp1251_is_offered_and_reads_correctly(rig, tmp_path):
+    """The picker lists Cyrillic (Windows-1251) (user request 2026-12-08); Auto order is unchanged (cp1251 is not auto-detected)."""
+    from hplayer.core import sub_files as sf
+    from tests.arabic import srt
+    assert ("cp1251", "Cyrillic (Windows-1251)") in sf.ENCODINGS
+    path = tmp_path / "ru.srt"
+    path.write_bytes(srt(RU_SENTENCE).encode("cp1251"))
+    rig.open(SUBS / "enc.mp4")
+    assert rig.ctrl.add_subtitle_file(str(path))
+    assert rig.text_at(2.0) != RU_SENTENCE                                   # Auto: not Cyrillic
+    rig.ctrl.set_sub_encoding("cp1251")
+    assert rig.text_at(2.0, RU_SENTENCE) == RU_SENTENCE
+    assert rig.ctrl.sub_encoding == "cp1251"

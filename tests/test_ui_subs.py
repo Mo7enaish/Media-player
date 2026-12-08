@@ -237,7 +237,7 @@ def test_popup_encoding_row_only_for_external_text_and_applies(env):
     assert env.ctrl.sub_encoding == "cp1256" and env.osd()[-1] == "Subtitle encoding: Arabic (Windows-1256)"
     assert p.items()[2].value == "Arabic (Windows-1256)"
     assert [i.text for i in p.enc_menu.items() if i.kind == "item"] == [
-        "Auto", "UTF-8", "Arabic (Windows-1256)", "Arabic (ISO-8859-6)", "Western (Windows-1252)", "UTF-16"]
+        "Auto", "UTF-8", "Arabic (Windows-1256)", "Arabic (ISO-8859-6)", "Western (Windows-1252)", "Cyrillic (Windows-1251)", "UTF-16"]
 
 
 # ---------------- File menu ----------------

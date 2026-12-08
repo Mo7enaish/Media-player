@@ -46,7 +46,8 @@ ALEF_LAM_MIN_LETTERS = 12      # (real Arabic: about 25 %; Russian cp1251 read a
 ENC_AUTO = "auto"
 ENCODINGS: tuple[tuple[str, str], ...] = (
     (ENC_AUTO, "Auto"), ("utf-8", "UTF-8"), ("cp1256", "Arabic (Windows-1256)"),
-    ("iso-8859-6", "Arabic (ISO-8859-6)"), ("cp1252", "Western (Windows-1252)"), ("utf-16", "UTF-16"))
+    ("iso-8859-6", "Arabic (ISO-8859-6)"), ("cp1252", "Western (Windows-1252)"), ("cp1251", "Cyrillic (Windows-1251)"),
+    ("utf-16", "UTF-16"))
 
 
 def encoding_label(name: str | None) -> str:
