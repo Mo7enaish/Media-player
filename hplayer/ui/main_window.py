@@ -1154,6 +1154,20 @@ class MainWindow(QWidget):
         return False
 
     # ================= lifecycle =================
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if getattr(self.store, "startup_notice", None):
+            QTimer.singleShot(0, self._show_startup_notice)     # once the window has its final size
+
+    def _show_startup_notice(self) -> None:
+        """One-time notice from the store (database reset / read-only), shown as a toast on the start screen."""
+        msg = getattr(self.store, "startup_notice", None)
+        toast = getattr(self.start_widget, "toast", None)
+        if not msg or toast is None:
+            return
+        self.store.startup_notice = None
+        toast.show_error("", msg)
+
     def closeEvent(self, e) -> None:
         self._cancel_hold()
         self._timer_ui.stop()
