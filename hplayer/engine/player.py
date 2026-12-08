@@ -7,6 +7,7 @@ Qt.QueuedConnection, so every public signal fires on the Qt (main) thread.
 """
 from __future__ import annotations
 
+import functools
 import os
 import sys
 import time
@@ -32,7 +33,7 @@ _setup_dll_path()
 import mpv  # noqa: E402
 
 from hplayer.core.types import Track  # noqa: E402
-from hplayer.core.waveform import parse_level  # noqa: E402
+from hplayer.core.waveform import EMPTY_INFO, parse_level  # noqa: E402
 from hplayer.engine.protocol import EngineProtocol  # noqa: E402
 
 from hplayer.paths import assets_dir  # noqa: E402
@@ -93,6 +94,39 @@ LEVEL_FILTER = ("@lvl:lavfi=[astats=metadata=1:reset=1:measure_perchannel=none:m
 LEVEL_POLL_MS = 40                      # 25 readings per second
 
 
+def _live(default=None):
+    """After shutdown() (or once libmpv refuses the call because it is terminating) a late timer / queued signal calling an
+    engine method is a harmless no-op returning `default` (a callable default is called)."""
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(self, *a, **k):
+            def dflt():
+                return default() if callable(default) else default
+            if self._dead:
+                return dflt()
+            try:
+                return fn(self, *a, **k)
+            except Exception:
+                if self._dead or self._closing:
+                    return dflt()
+                raise
+        return wrapper
+    return deco
+
+
+_LIVE_DEFAULTS = {          # public / timer-driven methods and what they return once the engine is gone
+    "load": None, "play": None, "pause": None, "stop": None, "seek_absolute": None, "seek_relative": None,
+    "frame_step": None, "frame_back_step": None, "set_speed": None, "set_volume": None, "set_mute": None,
+    "set_audio_track": None, "set_sub_track": None, "set_sub_visible": None, "set_sub_margin": None,
+    "add_external_sub": None, "remove_sub": None, "set_sub_delay": None, "set_sub_scale": None, "show_osd": None,
+    "show_hold_indicator": None, "clear_hold_indicator": None,
+    "info": lambda: {"hwdec-current": "no", "codec": "", "size": (0, 0), "dropped": 0},
+    "start_level_meter": None, "stop_level_meter": None, "_meter_poll": None, "render": None,
+    "media_info": lambda: dict(EMPTY_INFO),
+    "_on_file_loaded": None, "_on_end_file": None, "_on_position": None,
+}
+
+
 class PlayerEngine(EngineProtocol):
     # private, emitted from mpv threads; queued onto the public signals
     # file-bound events carry mpv's playlist entry id of the file they belong to (see load()); 0 = unknown
@@ -113,6 +147,8 @@ class PlayerEngine(EngineProtocol):
         self._eof_sent = False
         self.generation = 0                 # +1 per load(): see EngineProtocol
         self.event_generation = None
+        self._dead = False                  # shutdown() ran: every later call is a no-op
+        self._closing = False
         self.current_entry: int | None = None   # mpv playlist entry of the latest load(); None = never loaded
         self._ev_entry = 0                  # mpv event thread only: entry of the last start-file event
 
@@ -492,7 +528,27 @@ class PlayerEngine(EngineProtocol):
             self._ctx = None
 
     def shutdown(self) -> None:
-        self._meter_on = False
-        self._meter_timer.stop()
-        self.detach_render()
-        self._mpv.terminate()
+        """Free the render context and terminate mpv; each step is independent, so mpv always ends. Idempotent."""
+        if self._dead:
+            return
+        self._closing = True
+        try:
+            self._meter_on = False
+            try:
+                self._meter_timer.stop()
+            except Exception as ex:
+                print(f"[engine] meter stop failed: {ex!r}", file=sys.stderr)
+            try:
+                self.detach_render()
+            except Exception as ex:
+                print(f"[engine] detach_render failed: {ex!r}", file=sys.stderr)
+        finally:
+            self._dead = True
+            try:
+                self._mpv.terminate()
+            except Exception as ex:
+                print(f"[engine] terminate failed: {ex!r}", file=sys.stderr)
+
+
+for _name, _dflt in _LIVE_DEFAULTS.items():
+    setattr(PlayerEngine, _name, _live(_dflt)(getattr(PlayerEngine, _name)))

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import sys
 
 import tempfile
 from dataclasses import dataclass, replace
@@ -1282,10 +1283,12 @@ class PlaybackController(QObject):
     # ---- lifecycle ------------------------------------------------------
     def shutdown(self) -> None:
         """Save position (unless resume prompt is open), stop engine."""
-        self._save(emit=False)
-        self._refresh_playlist_entry()
-        self._reset_file()
-        self._engine.stop()
+        for label, fn in (("save", lambda: self._save(emit=False)), ("playlist entry", self._refresh_playlist_entry),
+                          ("reset", self._reset_file), ("engine stop", self._engine.stop)):
+            try:                                   # one failing step must not skip the rest
+                fn()
+            except Exception as ex:
+                print(f"[controller] shutdown: {label} failed: {ex!r}", file=sys.stderr)
 
     def tick(self) -> None:
         """Called periodically: 5 s position save, hw watchdog."""

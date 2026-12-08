@@ -17,6 +17,7 @@ Phase 4b: StartScreen, header menus (File / Playback / Settings), ResumePrompt, 
 from __future__ import annotations
 
 import os
+import sys
 from typing import Callable
 
 from PySide6.QtCore import QElapsedTimer, QEvent, QPoint, Qt, QTimer, Signal
@@ -1169,19 +1170,39 @@ class MainWindow(QWidget):
         toast.show_error("", msg)
 
     def closeEvent(self, e) -> None:
-        self._cancel_hold()
-        self._timer_ui.stop()
-        self._timer_ctrl.stop()
-        QApplication.instance().removeEventFilter(self)
-        self.controller.shutdown()
-        if self.thumbs is not None:
-            self.thumbs.shutdown()
-        if self.waveforms is not None:
-            self.waveforms.shutdown()
-        self.stage.hide_now()
-        release_icons()
-        self.surface.shutdown_render()
-        sd = getattr(self.engine, "shutdown", None)
-        if sd:
-            sd()
+        """Every cleanup step runs in its own try/except: whatever fails, mpv is terminated and its render context freed."""
+        def step(label: str, fn) -> None:
+            try:
+                fn()
+            except Exception:
+                import traceback
+                print(f"[shutdown] {label} failed:", file=sys.stderr)
+                traceback.print_exc()
+
+        def stop_timers() -> None:
+            self._cancel_hold()
+            self._timer_ui.stop()
+            self._timer_ctrl.stop()
+            QApplication.instance().removeEventFilter(self)
+
+        def stop_meter() -> None:
+            self.engine.stop_level_meter()
+
+        try:
+            step("timers", stop_timers)
+            step("controller", self.controller.shutdown)
+            if self.thumbs is not None:
+                step("thumbs", self.thumbs.shutdown)
+            if self.waveforms is not None:
+                step("waveforms", self.waveforms.shutdown)
+            step("audio stage", self.stage.hide_now)
+            step("level meter", stop_meter)
+            step("icons", release_icons)
+        finally:
+            try:
+                step("render context", self.surface.shutdown_render)
+            finally:
+                sd = getattr(self.engine, "shutdown", None)
+                if sd:
+                    step("engine", sd)
         super().closeEvent(e)
