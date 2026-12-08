@@ -17,6 +17,7 @@ from hplayer.core import resume, speed, tracks
 from hplayer.core import sub_adjust as sa
 from hplayer.core import sub_files as sf
 from hplayer.core.hw_watchdog import HwWatchdog
+from hplayer.core.pathkey import norm_key
 from hplayer.core.playlist import Playlist, build_selection, scan_folder
 from hplayer.core.store import SUB_OFF, FileSubs, FolderSettings, PlaylistEntry, ResumeEntry, TrackPref
 from hplayer.core.sub_layout import sub_margin
@@ -538,7 +539,7 @@ class PlaybackController(QObject):
 
     def _missing_entry(self, path: str) -> ResumeEntry:
         for e in self._store.recent():
-            if e.key.path == path:
+            if norm_key(e.key.path) == norm_key(path):
                 return e
         return ResumeEntry(FileKey(path, 0, 0.0))
 

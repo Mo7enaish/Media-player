@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .pathkey import norm_key
 from .types import FileKey
 
 SUB_OFF = -1          # sub_id value meaning "subtitles Off" (None = no choice stored)
@@ -116,16 +117,16 @@ def default_path() -> Path:
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS files(
-  path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL NOT NULL,
+  path TEXT PRIMARY KEY, disp TEXT, size INTEGER NOT NULL, mtime REAL NOT NULL,
   position REAL NOT NULL DEFAULT 0, duration REAL, finished INTEGER NOT NULL DEFAULT 0,
   audio_id INTEGER, sub_id INTEGER, needs_software INTEGER NOT NULL DEFAULT 0,
   last_watched REAL NOT NULL DEFAULT 0, in_recent INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS playlists(
-  folder TEXT PRIMARY KEY COLLATE NOCASE, last_path TEXT, last_watched REAL NOT NULL DEFAULT 0,
+  folder TEXT PRIMARY KEY, disp TEXT, last_path TEXT, last_watched REAL NOT NULL DEFAULT 0,
   total INTEGER NOT NULL DEFAULT 0, finished INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS folder_settings(
-  folder TEXT PRIMARY KEY COLLATE NOCASE, speed REAL, audio_pref TEXT, sub_pref TEXT,
+  folder TEXT PRIMARY KEY, disp TEXT, speed REAL, audio_pref TEXT, sub_pref TEXT,
   updated REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS file_subs(
   path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL NOT NULL,
@@ -148,13 +149,16 @@ _TABLE_COLS = {
                   ("choice_path", "TEXT"), ("choice_enc", "TEXT"), ("added", "TEXT"), ("hidden", "TEXT"),
                   ("delay_ms", "INTEGER")),
 }
-_PL_COLS = "folder, last_path, last_watched, total, finished"
+# `path` / `folder` columns hold norm_key(display path); `disp` holds the path as the user opened it (shown in the UI).
+_PL_COLS = "COALESCE(disp, folder), last_path, last_watched, total, finished"
 _COLS = ("path, size, mtime, position, duration, finished, audio_id, sub_id, "
          "needs_software, last_watched")
+_SEL = ("COALESCE(disp, path), size, mtime, position, duration, finished, audio_id, sub_id, "
+        "needs_software, last_watched")
 
 
-def _entry(r: tuple) -> ResumeEntry:
-    return ResumeEntry(FileKey(r[0], r[1], r[2]), r[3], r[4], bool(r[5]), r[6], r[7],
+def _entry(r: tuple, shown: str | None = None) -> ResumeEntry:
+    return ResumeEntry(FileKey(shown or r[0], r[1], r[2]), r[3], r[4], bool(r[5]), r[6], r[7],
                        bool(r[8]), r[9])
 
 
@@ -174,8 +178,41 @@ def _m1_columns(db: sqlite3.Connection) -> None:
             db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
 
 
+# table -> (key column, has display column, "newest" ordering column)
+_KEYED = {"files": ("path", True, "last_watched"), "playlists": ("folder", True, "last_watched"),
+          "folder_settings": ("folder", True, "updated"), "file_subs": ("path", False, None)}
+
+
+def _m2_path_keys(db: sqlite3.Connection) -> None:
+    """v2: paths are case-insensitive on Windows. Re-key every row with norm_key (keeping the old text in `disp`)
+    and merge rows that now collide, keeping the newest (idempotent)."""
+    for table, (kcol, has_disp, newest) in _KEYED.items():
+        have = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+        if has_disp and "disp" not in have:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN disp TEXT")
+        cur = db.execute(f"SELECT rowid, * FROM {table}")
+        cols = [d[0] for d in cur.description][1:]
+        rows = cur.fetchall()
+        best: dict[str, tuple] = {}
+        for r in rows:
+            d = dict(zip(cols, r[1:]))
+            shown = (d.get("disp") if has_disp else None) or d[kcol]
+            nk = norm_key(shown)
+            order = (d[newest] or 0.0 if newest else 0.0, r[0])
+            if nk not in best or order > best[nk][0]:
+                d[kcol] = nk
+                if has_disp:
+                    d["disp"] = shown
+                best[nk] = (order, d)
+        db.execute(f"DELETE FROM {table}")
+        names = ", ".join(cols)
+        marks = ", ".join("?" * len(cols))
+        db.executemany(f"INSERT INTO {table}({names}) VALUES({marks})",
+                       [tuple(d[c] for c in cols) for _o, d in best.values()])
+
+
 # Ordered, versioned (PRAGMA user_version); each step is idempotent. Append only.
-_MIGRATIONS = {1: _m1_columns}
+_MIGRATIONS = {1: _m1_columns, 2: _m2_path_keys}
 
 
 def _migrate(db: sqlite3.Connection) -> None:
@@ -318,7 +355,7 @@ class Store:
     # -- files ---------------------------------------------------------
     def _purge_if_changed(self, key: FileKey) -> None:
         self._db.execute("DELETE FROM files WHERE path=? AND (size!=? OR mtime!=?)",
-                         (key.path, key.size, key.mtime))
+                         (norm_key(key.path), key.size, key.mtime))
 
     @_guard()
     def get(self, key: FileKey) -> ResumeEntry | None:
@@ -327,10 +364,10 @@ class Store:
         if not self.read_only:
             with self._db:
                 self._purge_if_changed(key)
-        r = self._db.execute(f"SELECT {_COLS} FROM files WHERE path=?", (key.path,)).fetchone()
+        r = self._db.execute(f"SELECT {_SEL} FROM files WHERE path=?", (norm_key(key.path),)).fetchone()
         if r and self.read_only and (r[1] != key.size or r[2] != key.mtime):
             return None
-        return _entry(r) if r else None
+        return _entry(r, key.path) if r else None
 
     @_guard(write=True)
     def put(self, e: ResumeEntry) -> None:
@@ -339,9 +376,9 @@ class Store:
         with self._db:
             self._purge_if_changed(k)
             self._db.execute(
-                f"INSERT OR REPLACE INTO files({_COLS}, in_recent) VALUES(?,?,?,?,?,?,?,?,?,?,1)",
-                (k.path, k.size, k.mtime, e.position, e.duration, int(e.finished),
-                 e.audio_id, e.sub_id, int(e.needs_software), e.last_watched))
+                f"INSERT OR REPLACE INTO files({_COLS}, in_recent, disp) VALUES(?,?,?,?,?,?,?,?,?,?,1,?)",
+                (norm_key(k.path), k.size, k.mtime, e.position, e.duration, int(e.finished),
+                 e.audio_id, e.sub_id, int(e.needs_software), e.last_watched, k.path))
 
     @_guard(write=True)
     def add_recent(self, key: FileKey, now: float | None = None) -> None:
@@ -350,14 +387,14 @@ class Store:
         with self._db:
             self._purge_if_changed(key)
             self._db.execute(
-                "INSERT INTO files(path,size,mtime,last_watched,in_recent) VALUES(?,?,?,?,1) "
-                "ON CONFLICT(path) DO UPDATE SET last_watched=excluded.last_watched, in_recent=1",
-                (key.path, key.size, key.mtime, now))
+                "INSERT INTO files(path,size,mtime,last_watched,in_recent,disp) VALUES(?,?,?,?,1,?) "
+                "ON CONFLICT(path) DO UPDATE SET last_watched=excluded.last_watched, in_recent=1, disp=excluded.disp",
+                (norm_key(key.path), key.size, key.mtime, now, key.path))
 
     @_guard([])
     def recent(self, limit: int = RECENT_MAX) -> list[ResumeEntry]:
         rows = self._db.execute(
-            f"SELECT {_COLS} FROM files WHERE in_recent=1 ORDER BY last_watched DESC, rowid DESC LIMIT ?",
+            f"SELECT {_SEL} FROM files WHERE in_recent=1 ORDER BY last_watched DESC, rowid DESC LIMIT ?",
             (min(limit, RECENT_MAX),)).fetchall()
         return [_entry(r) for r in rows]
 
@@ -371,18 +408,19 @@ class Store:
     def remove(self, key: FileKey) -> None:
         """Delete the entry completely (list and saved position)."""
         with self._db:
-            self._db.execute("DELETE FROM files WHERE path=?", (key.path,))
+            self._db.execute("DELETE FROM files WHERE path=?", (norm_key(key.path),))
 
     # -- folder playlists (separate from the file recent list) ---------
     @_guard(write=True)
     def put_playlist(self, e: PlaylistEntry) -> None:
         with self._db:
-            self._db.execute(f"INSERT OR REPLACE INTO playlists({_PL_COLS}) VALUES(?,?,?,?,?)",
-                             (e.folder, e.last_path, e.last_watched, e.total, e.finished))
+            self._db.execute("INSERT OR REPLACE INTO playlists(folder, disp, last_path, last_watched, total, finished) "
+                             "VALUES(?,?,?,?,?,?)",
+                             (norm_key(e.folder), e.folder, e.last_path, e.last_watched, e.total, e.finished))
 
     @_guard()
     def get_playlist(self, folder: str) -> PlaylistEntry | None:
-        r = self._db.execute(f"SELECT {_PL_COLS} FROM playlists WHERE folder=?", (folder,)).fetchone()
+        r = self._db.execute(f"SELECT {_PL_COLS} FROM playlists WHERE folder=?", (norm_key(folder),)).fetchone()
         return PlaylistEntry(*r) if r else None
 
     @_guard([])
@@ -395,13 +433,13 @@ class Store:
     @_guard(write=True)
     def remove_playlist(self, folder: str) -> None:
         with self._db:
-            self._db.execute("DELETE FROM playlists WHERE folder=?", (folder,))
+            self._db.execute("DELETE FROM playlists WHERE folder=?", (norm_key(folder),))
 
     # -- per-folder settings (speed, audio / subtitle preference) --------
     @_guard()
     def get_folder_settings(self, folder: str) -> FolderSettings | None:
-        r = self._db.execute("SELECT folder, speed, audio_pref, sub_pref, updated, sub_delay_ms, sub_scale "
-                             "FROM folder_settings WHERE folder=?", (folder,)).fetchone()
+        r = self._db.execute("SELECT COALESCE(disp, folder), speed, audio_pref, sub_pref, updated, sub_delay_ms, sub_scale "
+                             "FROM folder_settings WHERE folder=?", (norm_key(folder),)).fetchone()
         return FolderSettings(r[0], r[1], _pref_load(r[2]), _pref_load(r[3]), r[4], r[5], r[6]) if r else None
 
     @_guard(write=True)
@@ -409,18 +447,18 @@ class Store:
         """Replace the row for fs.folder (an all-empty record deletes it)."""
         with self._db:
             if fs.is_empty:
-                self._db.execute("DELETE FROM folder_settings WHERE folder=?", (fs.folder,))
+                self._db.execute("DELETE FROM folder_settings WHERE folder=?", (norm_key(fs.folder),))
                 return
             self._db.execute(
-                "INSERT OR REPLACE INTO folder_settings(folder, speed, audio_pref, sub_pref, updated, "
-                "sub_delay_ms, sub_scale) VALUES(?,?,?,?,?,?,?)",
-                (fs.folder, fs.speed, _pref_dump(fs.audio), _pref_dump(fs.sub), fs.updated,
+                "INSERT OR REPLACE INTO folder_settings(folder, disp, speed, audio_pref, sub_pref, updated, "
+                "sub_delay_ms, sub_scale) VALUES(?,?,?,?,?,?,?,?)",
+                (norm_key(fs.folder), fs.folder, fs.speed, _pref_dump(fs.audio), _pref_dump(fs.sub), fs.updated,
                  fs.sub_delay_ms, fs.sub_scale))
 
     @_guard(write=True)
     def delete_folder_settings(self, folder: str) -> None:
         with self._db:
-            self._db.execute("DELETE FROM folder_settings WHERE folder=?", (folder,))
+            self._db.execute("DELETE FROM folder_settings WHERE folder=?", (norm_key(folder),))
 
     # -- per-file external subtitles ------------------------------------
     @_guard(FileSubs())
@@ -429,9 +467,9 @@ class Store:
         if not self.read_only:
             with self._db:
                 self._db.execute("DELETE FROM file_subs WHERE path=? AND (size!=? OR mtime!=?)",
-                                 (key.path, key.size, key.mtime))
+                                 (norm_key(key.path), key.size, key.mtime))
         r = self._db.execute("SELECT choice_path, choice_enc, added, hidden, delay_ms, size, mtime FROM file_subs "
-                             "WHERE path=?", (key.path,)).fetchone()
+                             "WHERE path=?", (norm_key(key.path),)).fetchone()
         if r and self.read_only and (r[5] != key.size or r[6] != key.mtime):
             r = None
         if not r:
@@ -442,12 +480,12 @@ class Store:
     def put_file_subs(self, key: FileKey, fs: FileSubs) -> None:
         with self._db:
             if fs.is_empty:
-                self._db.execute("DELETE FROM file_subs WHERE path=?", (key.path,))
+                self._db.execute("DELETE FROM file_subs WHERE path=?", (norm_key(key.path),))
                 return
             self._db.execute(
                 "INSERT OR REPLACE INTO file_subs(path, size, mtime, choice_path, choice_enc, added, hidden, delay_ms) "
                 "VALUES(?,?,?,?,?,?,?,?)",
-                (key.path, key.size, key.mtime, fs.choice_path, fs.choice_enc,
+                (norm_key(key.path), key.size, key.mtime, fs.choice_path, fs.choice_enc,
                  json.dumps(list(fs.added), ensure_ascii=False), json.dumps(list(fs.hidden), ensure_ascii=False),
                  fs.delay_ms))
 
@@ -457,8 +495,8 @@ class Store:
         added files stay: they belong to the file)."""
         with self._db:
             self._db.execute(
-                "UPDATE file_subs SET delay_ms=NULL, hidden='[]' WHERE substr(path,1,?) = ? COLLATE NOCASE",
-                (len(_prefix(folder)), _prefix(folder)))
+                "UPDATE file_subs SET delay_ms=NULL, hidden='[]' WHERE substr(path,1,?) = ?",
+                (len(_prefix(norm_key(folder))), _prefix(norm_key(folder))))
             self._db.execute("DELETE FROM file_subs WHERE choice_path IS NULL AND choice_enc IS NULL "
                              "AND (added IS NULL OR added='[]') AND (hidden IS NULL OR hidden='[]') AND delay_ms IS NULL")
 
@@ -466,8 +504,9 @@ class Store:
     def has_file_subs_state_under(self, folder: str) -> bool:
         """True when some video below `folder` has a hidden sidecar or its own delay (so Forget has work to do)."""
         r = self._db.execute(
-            "SELECT 1 FROM file_subs WHERE substr(path,1,?) = ? COLLATE NOCASE AND (delay_ms IS NOT NULL "
-            "OR (hidden IS NOT NULL AND hidden!='[]')) LIMIT 1", (len(_prefix(folder)), _prefix(folder))).fetchone()
+            "SELECT 1 FROM file_subs WHERE substr(path,1,?) = ? AND (delay_ms IS NOT NULL "
+            "OR (hidden IS NOT NULL AND hidden!='[]')) LIMIT 1",
+            (len(_prefix(norm_key(folder))), _prefix(norm_key(folder)))).fetchone()
         return r is not None
 
     # -- settings ------------------------------------------------------

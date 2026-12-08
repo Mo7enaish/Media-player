@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from .media_ext import is_media
 from .natsort import natural_key
+from .pathkey import norm_key
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,7 @@ class Playlist:
             for ii, it in enumerate(s.items):
                 self._flat.append(it)
                 self._loc.append((si, ii))
-        self._by_path = {it.path: i for i, it in enumerate(self._flat)}
+        self._by_path: dict[str, int] | None = None     # norm_key(path) -> index, built on first lookup
 
     @property
     def name(self) -> str:
@@ -58,7 +59,11 @@ class Playlist:
         return sum(len(s.items) for s in self.sections[:section]) + item
 
     def index_of(self, path: str) -> int | None:
-        return self._by_path.get(os.path.abspath(path))
+        if self._by_path is None:
+            self._by_path = {}
+            for i, it in enumerate(self._flat):
+                self._by_path.setdefault(norm_key(it.path), i)
+        return self._by_path.get(norm_key(path))
 
 
 def scan_folder(folder: str) -> Playlist:
