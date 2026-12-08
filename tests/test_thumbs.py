@@ -195,6 +195,82 @@ def test_request_enqueued_while_the_worker_exits_idle_is_not_stranded(tmp_path, 
     svc.shutdown()
 
 
+def test_shutdown_is_final_and_cancels_a_running_job(tmp_path, qapp):
+    path, size, mt = _video(tmp_path)
+    started, release = threading.Event(), threading.Event()
+
+    class SlowGen:
+        cancelled = False
+
+        def generate(self, path, t, out):
+            started.set()
+            release.wait(30)                  # a 20 s mpv job
+            return False
+
+        def cancel(self):
+            SlowGen.cancelled = True
+            release.set()
+
+        def close(self):
+            pass
+
+    svc = ThumbService(tmp_path / "c", SlowGen)
+    svc.thumbnail(ThumbRequest(path, size, mt, 5.0))
+    assert started.wait(5)
+    t0 = time.time()
+    svc.shutdown()
+    assert time.time() - t0 < 3.0 and SlowGen.cancelled
+    assert svc._thread is None or not svc._thread.is_alive()
+    p2, s2, m2 = _video(tmp_path, "later.mp4")
+    assert svc.thumbnail(ThumbRequest(p2, s2, m2, 5.0)) is None
+    time.sleep(0.2)
+    assert svc._thread is None or not svc._thread.is_alive()             # no restart after shutdown
+
+
+def test_memory_cache_is_bounded_lru(tmp_path, qapp):
+    from hplayer.engine import thumbs as TH
+    cache = tmp_path / "c"
+    cache.mkdir()
+    svc = ThumbService(cache, FakeGen)
+    reqs = []
+    for i in range(TH.MEM_MAX + 30):
+        r = ThumbRequest(f"C:/v/{i}.mp4", 1, 1.0, 5.0)
+        img = QImage(8, 8, QImage.Format.Format_RGB32)
+        img.fill(QColor(1, 2, 3))
+        img.save(str(cache / r.filename), "JPEG")
+        reqs.append(r)
+        assert svc.thumbnail(r) is not None
+    assert len(svc._mem) == TH.MEM_MAX
+    assert reqs[-1].key in svc._mem and reqs[0].key not in svc._mem
+    svc.shutdown()
+
+
+def test_stale_temp_files_are_removed_on_start(tmp_path, qapp):
+    cache = tmp_path / "c"
+    cache.mkdir()
+    for n in ("a.jpg.tmp.jpg", "b.jpg.tmp.jpg.raw.jpg", "c.jpg.raw.jpg", "keep.jpg"):
+        (cache / n).write_bytes(b"x")
+    svc = ThumbService(cache, FakeGen)
+    assert sorted(os.listdir(cache)) == ["keep.jpg"]
+    svc.shutdown()
+
+
+def test_failed_job_leaves_no_temp_file(tmp_path, fake, qapp):
+    path, size, mt = _video(tmp_path)
+
+    class LeakyGen(FakeGen):
+        def generate(self, path, t, out):
+            Path(out).write_bytes(b"partial")
+            return False
+
+    svc = ThumbService(tmp_path / "c", LeakyGen)
+    req = ThumbRequest(path, size, mt, 5.0)
+    svc.thumbnail(req)
+    assert _wait(lambda: svc.failed(req))
+    assert os.listdir(tmp_path / "c") == []
+    svc.shutdown()
+
+
 # ---------- card painting ----------
 class _Sig(QObject):
     ready = Signal(str)

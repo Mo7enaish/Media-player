@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import queue
 import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Callable
 
@@ -19,6 +20,8 @@ from hplayer.core import thumbs as T
 from hplayer.core.thumbs import ThumbRequest
 
 IDLE_CLOSE_S = 8.0
+MEM_MAX = 64                 # decoded thumbnails kept in memory (LRU); the rest is read from the cache folder on demand
+SHUTDOWN_JOIN_S = 5.0
 
 
 def cover_crop(img: QImage, w: int = T.THUMB_W, h: int = T.THUMB_H) -> QImage:
@@ -35,6 +38,11 @@ class MpvThumbGenerator:
         self._m = None
         self._restart = threading.Event()
         self._failed = threading.Event()
+        self._cancel = threading.Event()
+
+    def cancel(self) -> None:
+        """Abort a running generate() at its next poll (another thread; shutdown): it returns False quickly."""
+        self._cancel.set()
 
     def _open(self):
         if self._m is not None:
@@ -72,7 +80,7 @@ class MpvThumbGenerator:
             m.command("loadfile", path, "replace", -1, f"start={t:.3f}")
             end = time.monotonic() + timeout
             while not self._restart.is_set():
-                if self._failed.is_set() or time.monotonic() > end:
+                if self._failed.is_set() or self._cancel.is_set() or time.monotonic() > end:
                     return False
                 time.sleep(0.02)
             tracks = m.track_list or []
@@ -122,27 +130,45 @@ class ThumbService(QObject):
         self._gate = gate
         self._idle = idle_close_s
         self._cap = cap
-        self._mem: dict[str, QImage] = {}
+        self._mem: OrderedDict[str, QImage] = OrderedDict()
         self._pending: set[str] = set()
         self._failed: set[str] = set()
         self._q: queue.Queue = queue.Queue()
         self._lock = threading.RLock()
         self._stop = False
+        self._closed = False                   # shutdown() is final: no request starts a worker again
+        self._gen = None                       # the generator the worker is using (so shutdown can cancel its job)
         self._thread: threading.Thread | None = None
         self.generated = 0                     # jobs that produced an image (diagnostics / tests)
+        self._clean_temp_files()
+
+    def _clean_temp_files(self) -> None:
+        """Half-written *.tmp.jpg / *.raw.jpg left by a crash or a killed job."""
+        try:
+            names = os.listdir(self._dir)
+        except OSError:
+            return
+        for n in names:
+            if n.endswith(".tmp.jpg") or n.endswith(".raw.jpg"):
+                self._rm(n)
 
     # ---- main-thread API ----
     def thumbnail(self, req: ThumbRequest) -> QImage | None:
         img = self._mem.get(req.key)
         if img is not None:
+            self._mem.move_to_end(req.key)
             return img
         f = self._dir / req.filename
         if f.exists():
             img = QImage(str(f))
             if not img.isNull():
                 self._mem[req.key] = img
+                while len(self._mem) > MEM_MAX:
+                    self._mem.popitem(last=False)
                 return img
-        with self._lock:                       # enqueue + thread start are atomic against the worker's idle-exit decision
+        with self._lock:
+            if self._closed:
+                return None                       # enqueue + thread start are atomic against the worker's idle-exit decision
             if req.key in self._failed or req.key in self._pending:
                 return None
             self._pending.add(req.key)
@@ -157,15 +183,27 @@ class ThumbService(QObject):
         return req.key in self._failed
 
     def shutdown(self) -> None:
-        self._stop = True
+        """Final: stops the worker, cancels the running mpv job (a job can take 20 s), never restarts."""
+        with self._lock:
+            self._closed = True
+            self._stop = True
+            gen = self._gen
+        c = getattr(gen, "cancel", None)
+        if c is not None:
+            try:
+                c()
+            except Exception:
+                pass
         self._q.put(None)
         t = self._thread
         if t is not None:
-            t.join(timeout=5)
+            t.join(timeout=SHUTDOWN_JOIN_S)
 
     # ---- worker ----
     def _ensure_thread(self) -> None:
         with self._lock:
+            if self._closed:
+                return
             if self._thread is None or not self._thread.is_alive():
                 self._stop = False
                 self._thread = threading.Thread(target=self._run, name="thumbs", daemon=True)
@@ -181,6 +219,7 @@ class ThumbService(QObject):
                     if gen is not None:               # idle: release the mpv instance
                         self._close(gen)
                         gen = None
+                        self._gen = None
                     with self._lock:                  # decide AND mark the thread gone under the lock thumbnail() holds
                         if self._q.empty():
                             self._thread = None       # ends here; the next request starts a new one
@@ -194,6 +233,9 @@ class ThumbService(QObject):
                     break
                 if gen is None:
                     gen = self._factory()
+                    self._gen = gen
+                    if self._stop:                    # shutdown arrived while the instance was being made
+                        break
                 ok = self._do(gen, req)
                 with self._lock:
                     self._pending.discard(req.key)
@@ -203,6 +245,7 @@ class ThumbService(QObject):
                     self.generated += 1
                     self.ready.emit(req.path)
         finally:
+            self._gen = None
             if gen is not None:
                 self._close(gen)
 
@@ -223,6 +266,7 @@ class ThumbService(QObject):
             out = self._dir / req.filename
             tmp = self._dir / (req.filename + ".tmp.jpg")
             if not gen.generate(req.path, req.t, str(tmp)):
+                self._rm(tmp.name)
                 return False
             os.replace(tmp, out)
             names = os.listdir(self._dir)
@@ -239,6 +283,7 @@ class ThumbService(QObject):
                 self._rm(n)
             return True
         except Exception:
+            self._rm(req.filename + ".tmp.jpg")
             return False
 
     def _rm(self, name: str) -> None:
