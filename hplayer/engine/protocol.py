@@ -22,6 +22,12 @@ class EngineProtocol(QObject):
     level = Signal(float)        # Audio mode live loudness 0..1 (raw, ~25 per second while the meter runs and the file plays)
     frame_ready = Signal()       # a new frame can be rendered -> widget.update()
 
+    # --- load identity (additive) ---
+    # `generation` is incremented by every load(). While a signal is being emitted, `event_generation` is the generation
+    # the event belongs to (None = "the current one"); the controller drops events of an older generation.
+    generation: int = 0
+    event_generation: int | None = None
+
     # --- transport ---
     def load(self, path: str, start: float = 0.0, paused: bool = True, hwdec: bool = True) -> None:
         """Load a file. Emits loaded() or error()."""

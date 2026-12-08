@@ -95,10 +95,11 @@ LEVEL_POLL_MS = 40                      # 25 readings per second
 
 class PlayerEngine(EngineProtocol):
     # private, emitted from mpv threads; queued onto the public signals
-    _s_position = Signal(float)
+    # file-bound events carry mpv's playlist entry id of the file they belong to (see load()); 0 = unknown
+    _s_position = Signal(float, int)
     _s_paused = Signal(bool)
-    _s_file_loaded = Signal()
-    _s_end_file = Signal(str, str)   # kind ("eof"|"error"), message
+    _s_file_loaded = Signal(int)
+    _s_end_file = Signal(str, str, int)   # kind ("eof"|"error"), message, entry id
     _s_frame = Signal()
 
     def __init__(self, mpv_overrides: dict | None = None) -> None:
@@ -110,9 +111,13 @@ class PlayerEngine(EngineProtocol):
         self._log: deque[str] = deque(maxlen=2000)
         self._last_error_line = ""
         self._eof_sent = False
+        self.generation = 0                 # +1 per load(): see EngineProtocol
+        self.event_generation = None
+        self.current_entry: int | None = None   # mpv playlist entry of the latest load(); None = never loaded
+        self._ev_entry = 0                  # mpv event thread only: entry of the last start-file event
 
         q = Qt.ConnectionType.QueuedConnection
-        self._s_position.connect(self.position, q)
+        self._s_position.connect(self._on_position, q)
         self._s_paused.connect(self.paused_changed, q)
         self._s_file_loaded.connect(self._on_file_loaded, q)
         self._s_end_file.connect(self._on_end_file, q)
@@ -168,7 +173,7 @@ class PlayerEngine(EngineProtocol):
         @m.property_observer("time-pos")
         def _tp(_n, v):
             if v is not None:
-                self._s_position.emit(float(v))
+                self._s_position.emit(float(v), self._ev_entry)
 
         @m.property_observer("pause")
         def _pa(_n, v):
@@ -177,13 +182,20 @@ class PlayerEngine(EngineProtocol):
 
         @m.property_observer("eof-reached")
         def _eof(_n, v):
-            if v and not self._eof_sent:
-                self._eof_sent = True
-                self._s_end_file.emit("eof", "")
+            if v:
+                self._s_end_file.emit("eof", "", self._ev_entry)
+
+        @m.event_callback("start-file")
+        def _sf(e):
+            # events reach this thread in order: everything after start-file(N) up to the next start-file is entry N's
+            try:
+                self._ev_entry = int(e.data.playlist_entry_id)
+            except Exception:
+                self._ev_entry = 0
 
         @m.event_callback("file-loaded")
         def _fl(_e):
-            self._s_file_loaded.emit()
+            self._s_file_loaded.emit(self._ev_entry)
 
         @m.event_callback("playback-restart")
         def _pr(_e):
@@ -193,11 +205,12 @@ class PlayerEngine(EngineProtocol):
         def _ef(e):
             try:
                 reason = e.data.reason
+                entry = int(e.data.playlist_entry_id)
             except Exception:
                 return
             if reason == mpv.MpvEventEndFile.ERROR:
                 self._back_since = None
-                self._s_end_file.emit("error", self._last_error_line or "Can't play this file")
+                self._s_end_file.emit("error", self._last_error_line or "Can't play this file", entry)
 
     # ---- thread-safe plumbing -------------------------------------------------
     def _on_log(self, level: str, prefix: str, text: str) -> None:
@@ -214,12 +227,30 @@ class PlayerEngine(EngineProtocol):
     def log_lines(self) -> list[str]:
         return list(self._log)
 
-    def _on_file_loaded(self) -> None:  # main thread
+    def _current(self, entry: int) -> bool:
+        """Main thread: does this queued event belong to the file loaded last? (unknown ids are not filtered)"""
+        return self.current_entry is None or entry == self.current_entry
+
+    def _tagged(self, sig, *args) -> None:
+        self.event_generation = self.generation
+        try:
+            sig.emit(*args)
+        finally:
+            self.event_generation = None
+
+    def _on_position(self, p: float, entry: int) -> None:  # main thread
+        if self._current(entry):
+            self._tagged(self.position, p)
+
+    def _on_file_loaded(self, entry: int) -> None:  # main thread
+        if not self._current(entry):
+            return
         m = self._mpv
         tl = m.track_list or []
         aid, sid = m.aid, m.sid
         dur = m.duration
-        self.loaded.emit(
+        self._tagged(
+            self.loaded,
             dur if dur else None,
             _tracks(tl, "audio"),
             _tracks(tl, "sub"),
@@ -227,10 +258,16 @@ class PlayerEngine(EngineProtocol):
             sid if isinstance(sid, int) and not isinstance(sid, bool) else None,
         )
 
-    def _on_end_file(self, kind: str, message: str) -> None:  # main thread
+    def _on_end_file(self, kind: str, message: str, entry: int) -> None:  # main thread
+        if not self._current(entry):
+            return
+        if kind == "eof":
+            if self._eof_sent:
+                return
+            self._eof_sent = True
         if kind == "error":
-            self.error.emit(message)
-        self.ended.emit(kind)
+            self._tagged(self.error, message)
+        self._tagged(self.ended, kind)
 
     # ---- transport -------------------------------------------------------------
     def load(self, path: str, start: float = 0.0, paused: bool = True, hwdec: bool = True) -> None:
@@ -242,7 +279,22 @@ class PlayerEngine(EngineProtocol):
         opts = {"pause": "yes" if paused else "no"}
         if start and start > 0:
             opts["start"] = f"{start:.3f}"
-        m.loadfile(path, "replace", **opts)
+        self.generation += 1
+        self.current_entry = 0                    # nothing is accepted until loadfile reports the new entry id
+        self.current_entry = self._loadfile(path, opts)
+
+    def _loadfile(self, path: str, opts: dict) -> int | None:
+        """loadfile(replace) returning mpv's playlist entry id of the new file (None: this libmpv does not say, events are
+        then not filtered)."""
+        m = self._mpv
+        if m.mpv_version_tuple >= (0, 38, 0):
+            rv = m.command("loadfile", path.encode(mpv.fs_enc), "replace", -1, mpv.MPV._encode_options(opts))
+        else:
+            m.loadfile(path, "replace", **opts)
+            return None
+        if isinstance(rv, dict) and rv.get("playlist_entry_id"):
+            return int(rv["playlist_entry_id"])
+        return None
 
     def play(self) -> None:
         m = self._mpv
@@ -255,6 +307,8 @@ class PlayerEngine(EngineProtocol):
         self._mpv.pause = True
 
     def stop(self) -> None:
+        self.generation += 1
+        self.current_entry = 0                    # the stopped file's late events are stale
         self._mpv.command("stop")
         self._eof_sent = False
         self.ended.emit("stopped")

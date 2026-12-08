@@ -21,6 +21,10 @@ class SystemClock:
     def now(self) -> float:
         return time.time()
 
+    def monotonic(self) -> float:
+        """Durations (hardware stall watchdog): immune to wall-clock changes."""
+        return time.monotonic()
+
 
 def configure_qt() -> None:
     """Must run before the QApplication is created."""

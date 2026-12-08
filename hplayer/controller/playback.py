@@ -24,6 +24,7 @@ from hplayer.core.types import FileKey, PlayerState, PlayState
 from hplayer.engine.protocol import EngineProtocol
 
 SAVE_EVERY_S = 5.0
+STALL_GRACE_S = 5.0            # a hardware stall this soon after a load is not trusted (decoder warm-up, switch, resume)
 POSITION_EMIT_STEP_S = 0.2     # state_changed throttle for plain position updates
 APP_NAME = "7enaish Player"
 HOLD_INDICATOR = "2× ▸▸"        # persistent top-centre mark while a hold boost runs
@@ -52,6 +53,17 @@ def tracks_match(tr, pref, subs: bool = False):
     return fset.match_pref(tr, pref, subs=subs)
 
 
+class _MonotonicClock:
+    """The hardware watchdog measures durations: use the clock's monotonic reading when it has one."""
+
+    def __init__(self, clock) -> None:
+        self._clock = clock
+
+    def now(self) -> float:
+        m = getattr(self._clock, "monotonic", None)
+        return m() if m is not None else self._clock.now()
+
+
 class PlaybackController(QObject):
     resume_prompt = Signal(float, object, str)        # position, duration|None, title
     state_changed = Signal(object)                    # PlayerState
@@ -77,7 +89,10 @@ class PlaybackController(QObject):
         self._engine = engine
         self._store = store
         self._clock = clock
-        self._wd = HwWatchdog(clock, stall_s=5.0)
+        self._mono = _MonotonicClock(clock)
+        self._wd = HwWatchdog(self._mono, stall_s=5.0)
+        self._gen = engine.generation        # generation of the load whose events we accept
+        self._load_t = self._mono.now()      # when the file last (re)loaded
         self._speed = 1.0
         self._held = False           # hold-boost active: the engine runs at HOLD_SPEED, self._speed is untouched
         self._last_margin: int | None = None
@@ -244,7 +259,7 @@ class PlaybackController(QObject):
         self.title_changed.emit(self._title())
         self._emit_state()
         self._emit_folder_settings()
-        self._engine.load(path, start=0.0, paused=True, hwdec=self._hw)
+        self._engine_load(path, 0.0, self._hw)
         return True
 
     def _init_sub_adjust(self, key: FileKey) -> None:
@@ -547,9 +562,20 @@ class PlaybackController(QObject):
         self._emit_state()
 
     # ---- engine signals -------------------------------------------------
+    def _stale(self) -> bool:
+        """The event being delivered belongs to an older engine.load() (a queued signal of a previous file)."""
+        g = self._engine.event_generation
+        return g is not None and g != self._gen
+
+    def _engine_load(self, path: str, start: float, hwdec: bool) -> None:
+        self._engine.load(path, start=start, paused=True, hwdec=hwdec)
+        self._gen = self._engine.generation
+        self._load_t = self._mono.now()
+
     def _on_loaded(self, duration, audio, subs, aid, sid) -> None:
-        if self._path is None:
+        if self._path is None or self._stale():
             return
+        self._load_t = self._mono.now()
         self._dup = None
         self._awaiting_load = False
         self._duration = duration if duration and duration > 0 else None
@@ -635,7 +661,7 @@ class PlaybackController(QObject):
             self._engine.set_sub_visible(True)
 
     def _on_position(self, p: float) -> None:
-        if self._path is None or not self._loaded_once or self._awaiting_load:
+        if self._path is None or not self._loaded_once or self._awaiting_load or self._stale():
             return
         self._position = p
         self._wd.on_position(p)
@@ -660,7 +686,7 @@ class PlaybackController(QObject):
         self._emit_state()
 
     def _on_ended(self, reason: str) -> None:
-        if self._path is None:
+        if self._path is None or self._stale():
             return
         self._drop_boost()                 # eof / error / stopped all end a hold boost (and its indicator)
         if reason == "error":
@@ -681,7 +707,7 @@ class PlaybackController(QObject):
                 self._advance_after_eof()
 
     def _on_error(self, msg: str) -> None:
-        if self._path is None:
+        if self._path is None or self._stale():
             return
         if self._dup == "error":
             self._dup = None
@@ -715,7 +741,7 @@ class PlaybackController(QObject):
         self._awaiting_load = True
         self._state = PlayState.LOADING
         self._emit_state()
-        self._engine.load(self._path, start=start, paused=True, hwdec=False)
+        self._engine_load(self._path, start, False)
         self._engine.show_osd(OSD_SOFTWARE)
         return True
 
@@ -1263,11 +1289,15 @@ class PlaybackController(QObject):
 
     def tick(self) -> None:
         """Called periodically: 5 s position save, hw watchdog."""
+        gap = self._wd.note_tick()              # waking from sleep / a frozen UI: restart the stall timer
         if self._state != PlayState.PLAYING or not self._can_transport():
             return
-        if self._hw and self._wd.is_stalled():
-            self._try_software()
-            return
+        if self._hw and not gap and self._wd.is_stalled():
+            if self._mono.now() - self._load_t < STALL_GRACE_S:
+                self._wd.reset()                # right after a load: not trusted, never persists the software flag
+            else:
+                self._try_software()
+                return
         if self._clock.now() - self._last_save >= SAVE_EVERY_S:
             self._save()
 

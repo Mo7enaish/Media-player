@@ -9,9 +9,11 @@ class _Clock(Protocol):
 
 
 class HwWatchdog:
-    def __init__(self, clock: _Clock, stall_s: float = 5.0, epsilon: float = 0.01) -> None:
+    def __init__(self, clock: _Clock, stall_s: float = 5.0, epsilon: float = 0.01, gap_s: float = 3.0) -> None:
         self._clock = clock
         self.stall_s = stall_s
+        self.gap_s = gap_s                   # a tick later than this after the previous one = suspend / UI freeze
+        self._last_tick: float | None = None
         self._eps = epsilon
         self._active = False
         self._paused = False
@@ -29,6 +31,16 @@ class HwWatchdog:
     def reset(self) -> None:
         self._last_pos = None
         self._last_move = self._clock.now()
+
+    def note_tick(self) -> bool:
+        """Call once per controller tick. A big gap since the previous tick means the machine slept (or the UI froze):
+        the frozen position is not the decoder's fault, so the stall timer restarts. Returns True when it did."""
+        now = self._clock.now()
+        last, self._last_tick = self._last_tick, now
+        if last is not None and now - last > self.gap_s:
+            self.reset()
+            return True
+        return False
 
     def set_paused(self, paused: bool) -> None:
         self._paused = paused

@@ -25,6 +25,7 @@ class FakeEngine(EngineProtocol):
         self.calls: list[tuple] = []
         self._next_sid = 100          # ids of externally added subtitle tracks
         self.reject_subs = False      # True: add_external_sub fails like mpv refusing the file
+        self.generation = 0           # +1 per load(), like PlayerEngine
 
     # ---- recording helpers ----
     def _rec(self, name: str, *args, **kwargs) -> None:
@@ -44,25 +45,35 @@ class FakeEngine(EngineProtocol):
         self.calls.clear()
 
     # ---- test-side signal emitters ----
-    def fake_loaded(self, duration=3600.0, audio=None, subs=None, aid=None, sid=None) -> None:
-        self.loaded.emit(duration, list(audio or []), list(subs or []), aid, sid)
+    # gen=None: an event of the current load. gen=<older generation>: a stale event queued by a previous file.
+    def _emit(self, sig, *args, gen=None) -> None:
+        self.event_generation = gen
+        try:
+            sig.emit(*args)
+        finally:
+            self.event_generation = None
 
-    def fake_position(self, p: float) -> None:
-        self.position.emit(p)
+    def fake_loaded(self, duration=3600.0, audio=None, subs=None, aid=None, sid=None, gen=None) -> None:
+        self._emit(self.loaded, duration, list(audio or []), list(subs or []), aid, sid, gen=gen)
+
+    def fake_position(self, p: float, gen=None) -> None:
+        self._emit(self.position, p, gen=gen)
 
     def fake_paused(self, b: bool) -> None:
         self.paused_changed.emit(b)
 
-    def fake_eof(self) -> None:
-        self.ended.emit("eof")
+    def fake_eof(self, gen=None) -> None:
+        self._emit(self.ended, "eof", gen=gen)
 
-    def fake_error(self, msg: str = "boom") -> None:
+    def fake_error(self, msg: str = "boom", gen=None) -> None:
         """Like the real engine: error(msg) and ended("error")."""
-        self.error.emit(msg)
-        self.ended.emit("error")
+        self._emit(self.error, msg, gen=gen)
+        self._emit(self.ended, "error", gen=gen)
 
     # ---- EngineProtocol ----
-    def load(self, path, start=0.0, paused=True, hwdec=True): self._rec("load", path, start=start, paused=paused, hwdec=hwdec)
+    def load(self, path, start=0.0, paused=True, hwdec=True):
+        self.generation += 1
+        self._rec("load", path, start=start, paused=paused, hwdec=hwdec)
     def play(self): self._rec("play")
     def pause(self): self._rec("pause")
 
