@@ -17,3 +17,12 @@ for m in sorted((ROOT / "design" / "mockups").glob("*.html")):
                     "--virtual-time-budget=3000", f"--screenshot={out / (m.stem + '.png')}",
                     "--window-size=1280,848", (tmp / m.name).as_uri()], check=True, capture_output=True)
     print(m.stem)
+
+# audio-mode.html has several states selected by the URL hash (#ready is the default render above): one PNG per state
+AUDIO_STATES = {"ready": "1280,848", "flat": "1280,848", "nocover": "1280,848", "arabic": "1280,848",
+                "narrow": "1280,848", "speed": "1280,848", "fullscreen": "1920,1128"}
+for state, size in AUDIO_STATES.items():
+    subprocess.run([EDGE, "--headless", "--disable-gpu", "--allow-file-access-from-files", "--hide-scrollbars",
+                    "--virtual-time-budget=3000", f"--screenshot={out / ('audio-mode-' + state + '.png')}",
+                    f"--window-size={size}", (tmp / "audio-mode.html").as_uri() + "#" + state], check=True, capture_output=True)
+    print("audio-mode #" + state)

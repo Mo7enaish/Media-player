@@ -78,6 +78,7 @@ file and a mockup disagree, this file wins.
   rendered by Qt through mpv's render API (see the design doc, section 5).
 - In fullscreen, the header is hidden and the video fills the screen with no
   margin and no radius. The same overlay sits at the bottom.
+- **Audio mode (§13) has no overlay at all** (changed at the user's request 2026-12-08): no scrim, timeline or controls row here; its controls live in the stage under the waveform (§13.15) and never hide.
 
 ### 3.1 Timeline
 - Inset 16 px left and right inside the video. Hit area 14 px tall.
@@ -122,6 +123,7 @@ Every button has a hover tooltip with its name and shortcut, e.g.
 - Hold Space or hold the left mouse button on the video (over 300 ms) = 2x while held, restored on release; added at the user's request 2026-12-06. A small persistent "2× ▸▸" indicator sits at the top-centre of the video for as long as the hold lasts (see section 5); changed at the user's request 2026-12-06. Counts as activity.
 - The same rules apply in the window and in fullscreen. In the window, the
   header always stays visible.
+- These show/hide and cursor rules apply to video only; in audio mode nothing auto-hides and the cursor stays visible (§13.9).
 
 ## 4. Menus (speed, subtitles, audio)
 - A popup above its button, right-aligned to it, 8 px gap. Widths: speed
@@ -256,6 +258,7 @@ All player mockups use the final transparent overlay.
   "Playlist (L)". While the panel is open it has the `rgba(255,255,255,0.12)`
   active background.
 - With a single file (no playlist) none of these three buttons are shown.
+- In audio mode (§13.15) these buttons are placed differently: Previous/Next flank the centre group, the Playlist button sits at the stage's top-right.
 
 ### 9.2 Playlist panel
 - Docked inside the video area on the right: `top 0, right 0, bottom 84 px`
@@ -471,7 +474,22 @@ No new curve is needed.
 
 **PROPOSED by Claude 2026-12-06, not approved; do not build the UI until the user approves.** The user delegated the design; every value uses the tokens (§2) and motion (§11). Anything new is marked **NEW**. Mockup: `design/mockups/audio-mode.html` (one page with a state switcher outside the window frame: ready, computing, no cover, long Arabic title, 640 px width).
 
-Audio mode is the **stage** that replaces the black video surface: a title block (cover, title, artist · album) above a waveform that is also a seek surface. The header, the overlay (§3), the menus (§4), the OSD (§5) and every shortcut are unchanged.
+Audio mode is the **stage** that replaces the black video surface: a title block (cover, title, artist · album) above a waveform that is the seek surface, with the elapsed/total times and a fixed control row directly under it. The header, the menus (§4), the OSD (§5) and every shortcut are unchanged.
+
+**Changed at the user's request 2026-12-08: there is NO bottom overlay in audio mode** (no scrim, no timeline, no controls row). The waveform is the only seek surface; the controls live in the stage under the waveform and never auto-hide (13.15). Everything below that still mentions the overlay, the overlay timeline or "two timelines" was replaced or removed by this change; 13.15 is the authoritative description of the control row.
+
+```
+┌ stage (#000, radius 18) ───────────────────────────────────────────────┐
+│ [OSD top-left]                   [2× ▸▸ top-centre]    [Audio][Playlist]│  top band 72 px
+│  ┌────┐  Midnight Drive                                                 │
+│  │cover│ Neon Harbour · After Hours                                     │  title block (13.4)
+│  └────┘                                                                 │
+│        ▏▎▍▋▌▊▉█▉▊▌▋▍▎▏▎▍▋▌▊▉█▉▊▌▋▍▎▏  waveform (13.3), playhead        │
+│  0:15                                                            0:22   │  time row 13 px muted
+│  [vol][━━]            [⟲5]  ( ▶ 72 )  [5⟳]            [1.5×][⚙]        │  control row (13.15)
+│                                                                    [⛶]  │  fullscreen 40×40
+└─────────────────────────────────────────────────────────────────────────┘
+```
 
 ### 13.1 When it applies
 - The file has at least one audio track and **no real video track**. An embedded cover picture (attached picture / `albumart` stream) is **not** video; it is used as the cover (13.4). Detection and peak computation are code, not UI.
@@ -486,13 +504,12 @@ Audio mode is the **stage** that replaces the black video surface: a title block
 | Side margin (title block and waveform) | 64 px | 24 px |
 | Title block top | 96 px (below the OSD band, 13.9) | 60 px |
 | Waveform box width | area width − 2 × margin = 1120 px | 560 px |
-| Waveform box height | `clamp(72, 30 % of area height, 220)` = 220 px | `clamp(72, 30 %, 220)` = 87 px |
-| Waveform vertical position | centred between the bottom of the title block and the top of the timeline (the overlay's 14 px timeline row, 70 px above the bottom) | same rule |
+| Waveform box height | `clamp(72, 30 % of area height, 220)` = 220 px | **changed 2026-12-08:** `clamp(48, 22 % of area height, 220)` = 64 px (was 87; the control row needs the room) |
+| Waveform vertical position | **changed 2026-12-08:** the whole bottom stack (waveform + time row + control row, 13.15) is centred between the bottom of the title block and the bottom of the stage; see 13.15 for the numbers | same rule |
 | Bars | 224 (1120 ÷ 5) | 112 |
 
-- The waveform never sits under the overlay: its box ends at least 12 px above the timeline row, so the scrim never covers it.
-- **Fullscreen:** no radius, no header; side margin `clamp(64, 6 % of width, 160)`, title block top `max(96, 10 % of height)`, waveform box height `clamp(72, 30 %, 320)` (**NEW**: the cap rises from 220 to 320 only in fullscreen). Bars stay 3 px with 2 px gaps; a wider screen shows more bars, never fatter ones.
-- **Playlist panel open (§9.2):** the stage (title block and waveform) **shrinks** by the panel width (360 px) so the whole waveform stays visible and clickable, but only while the remaining stage width is ≥ 480 px. Below that (for example the 640 px window) the panel overlaps the stage as in §9.2 and the waveform keeps its full width underneath. Motion: 13.12.
+- **Fullscreen:** no radius, no header; side margin `clamp(64, 6 % of width, 160)`, title block top `max(96, 10 % of height)`, waveform box height `clamp(72, 30 %, 320)` (**NEW**: the cap rises from 220 to 320 only in fullscreen). Bars stay 3 px with 2 px gaps; a wider screen shows more bars, never fatter ones. The control row, time row and fullscreen button follow 13.15 (same sizes, never scaled up).
+- **Playlist panel open (§9.2):** the stage (title block, waveform, time row, control row) **shrinks** by the panel width (360 px) so the whole waveform stays visible and clickable, but only while the remaining stage width is ≥ **560 px** (**changed 2026-12-08** from 480: the control row needs 560 px, 13.15). Below that (for example the 640 px window) the panel overlaps the stage as in §9.2 and the stage keeps its full width underneath. Motion: 13.12. The compact rule above is evaluated on the stage's width (after the shrink), not the area's (**NEW**).
 - Hit areas: the waveform hit box is the bars' x range plus half a gap on each side, and the box height plus 16 px above and below (so quiet, flat passages are still easy to hit).
 
 ### 13.3 Waveform drawing
@@ -540,14 +557,13 @@ Examples of the resample: 1120 px wide gives 224 bars (each bucket about 9 peaks
 |---|---|
 | Hover | cursor `PointingHandCursor`; the tooltip (13.7) shows the time under the pointer; the **hover highlight** lights the range between the playhead and the pointer. Unplayed bars in the range: `muted` at **75 %**. Played bars in the range (pointer behind the playhead): `accent` at **55 %** (a preview that they will become unplayed). The bar under the pointer: `text` at 92 %. Each bar's tint fades in and out in **100 ms** (the Button hover duration), so a fast sweep leaves a short trail |
 | Click (press and release, under 3 px of movement) | seek to the time under the pointer (same seek call as the timeline), no OSD |
-| Drag | press starts a scrub: cursor `SizeHorCursor` while dragging, the timeline's scrub rules (continuous seeks, throttled as the timeline does), pointer capture so the drag continues outside the box and clamps to the first and last bar, the tooltip follows the pointer, the played edge follows the pointer **instantly** (no 80 ms smoothing), the live pulse is paused (decays), the overlay is forced visible (§3.3 "timeline is being dragged") and its timeline knob follows. Release ends the scrub; nothing else happens |
-| Press while the overlay is hidden | the overlay shows first for the drag, then follows the normal 2.5 s rule after release |
+| Drag | press starts a scrub: cursor `SizeHorCursor` while dragging, the timeline's scrub rules (continuous seeks, throttled as the timeline does), pointer capture so the drag continues outside the box and clamps to the first and last bar, the tooltip follows the pointer, the played edge follows the pointer **instantly** (no 80 ms smoothing), the live pulse is paused (decays), and the elapsed label in the time row follows the pointer live. Release ends the scrub; nothing else happens (**changed 2026-12-08:** there is no overlay to force visible; the row "Press while the overlay is hidden" was removed) |
 | Wheel, keys | unchanged (volume, Left/Right ±5 s, Shift ±30 s, and so on). The waveform takes no keyboard focus |
 | Leave | the hover highlight and tooltip clear (100 ms) unless a drag is running |
 
 **Click conflicts (decision).** The waveform hit box only seeks. Everywhere else on the stage (title block, cover, empty stage) the video-area conventions stay: single click = pause, hold the left button over 300 ms = 2× while held, and **double-click = fullscreen**. On the waveform, **double-click does not toggle fullscreen and a long press does not start the 2× hold**: both would fight with seeking (a double-click on a seek spot would also fullscreen; a long press is a scrub). A press on the waveform never pauses.
 
-**Two timelines (decision).** The overlay timeline stays exactly as §3.1 and the waveform is the **main seek surface** in audio mode. Reasons: the waveform is always visible and shows where the quiet and loud parts are, so it is the better place to aim; the overlay timeline stays because it keeps a consistent control row for every file type, still works while the waveform is computing or failed, is what the keyboard and muscle memory expect, and costs no space. They show the same position and are never out of sync. The overlay timeline's hover tooltip and the waveform's are the same component, only one shows at a time (the pointer is over one of them).
+**One seek surface (changed at the user's request 2026-12-08, replaces the earlier "two timelines" decision).** The waveform is the only seek surface in audio mode; the overlay timeline no longer exists here. It keeps seeking while computing or failed (flat line, 13.10). The playhead marker (the pixel-exact accent/muted edge of 13.3; no separate line is added) and the hover time bubble (13.7) stay on the waveform.
 
 ### 13.7 Tooltip
 The same component as §3.1: `surface`, 1 px `border`, radius 8, 12 px 600, tabular numbers, 26 px tall, padding 0 10, text "3:50" or "1:07:18". Position: centred on the pointer's x, clamped 8 px inside the stage, **8 px above the top of the waveform box** (not the bar, so it does not jump while moving). The time shown is the continuous time under the pointer, not snapped to a bar. Appears with opacity 100 ms and follows the pointer instantly (the timeline tooltip has no animation of its own).
@@ -568,11 +584,12 @@ The same component as §3.1: `surface`, 1 px `border`, radius 8, 12 px 600, tabu
 | Off | **paused** (decays over the release, then drawing stops and polling stops), while computing, after an error, at the end of the file (keep-open), during a drag, when the window is minimised, and when **Windows "Animation effects" is off** (no filter is installed then) |
 
 ### 13.9 Overlay, OSD and indicator positions
-- The overlay auto-hide, cursor hide and show rules (§3.3) are unchanged. **Only the overlay hides**; the waveform and the title block stay (decision, 13.4), so the stage never looks empty.
-- Cursor: it hides with the overlay as usual (also over the waveform). Moving the mouse shows it again together with the overlay and the hover state.
-- OSD (§5, top-left, 26 px from the left, 22 px from the top): the OSD band is the top 72 px (compact: 56 px) of the stage; the title block starts at 96 px (compact 60 px), so **no collision**. In compact the band is 56 px high and the block starts at 60.
-- Hold-to-2× indicator (§5, top-centre): same band and same reason. The hold can only start outside the waveform (13.6). No collision with the title block (left aligned, or right aligned in RTL, and lower).
-- Subtitles: none (no video; the CC button follows §3.2, disabled without tracks).
+- **Changed at the user's request 2026-12-08:** the §3.3 overlay show/hide rules do **not apply** in audio mode: there is no overlay, so nothing auto-hides (title block, waveform, time row and control row are always visible). The scrim does not exist either.
+- **Cursor (NEW, Claude's call):** it **stays visible** in audio mode; no idle hide. Everything on the stage is a live control that is always shown, so a vanishing cursor would only make the user hunt for it, and there is no clean-viewing benefit to protect (no picture). (§3.3 cursor hiding still applies to video files.)
+- OSD (§5, top-left, 26 px from the left, 22 px from the top): **unchanged**; the OSD band is the top 72 px (compact: 56 px) of the stage; the title block starts at 96 px (compact 60 px), so **no collision**. There was never an OSD at the bottom, so removing the overlay moves nothing. The OSD text is drawn by mpv over the stage exactly as over video.
+- Hold-to-2× indicator (§5, top-centre): **unchanged**, same band and same reason. The hold can only start outside the waveform and the control row (13.6, 13.15). No collision with the title block (left aligned, or right aligned in RTL, and lower).
+- The ±5 s feedback bubbles of §11 are **not shown** in audio mode (NEW): the skip buttons are on screen and animate on press, and the "−5 s" OSD still shows.
+- Subtitles: none (no video). **There is no CC button in audio mode** (changed 2026-12-08); the `J` key and the subtitle menu of the Playback/Settings flows stay as they are for keyboard users.
 - Resume prompt (§6) and dialogs dim the stage as the video; the waveform is shown behind them (peaks are loaded before the prompt when cached).
 
 ### 13.10 States
@@ -581,19 +598,22 @@ The same component as §3.1: `surface`, 1 px `border`, radius 8, 12 px 600, tabu
 | **Computing** | all bars at minimum height (a flat 3 px line of dots at the bar pitch) in `track`, played part not coloured, no pulse. The waveform is already a seek surface (click and drag work, tooltip shows the time). No spinner, no text |
 | **Ready** | bars grow in once (13.12), then the normal drawing. If the peaks come from the cache and are ready within 150 ms of opening, the flat line is skipped and the bars grow in directly |
 | **Error** | peaks failed: the flat line stays (in `track`, still seekable) and the OSD shows **"Waveform unavailable"** once per file open (§5 style, 1.5 s). No retry UI |
-| **Paused** | the overlay stays visible (§3.3); the waveform and title stay; pulse decays and stops |
-| **Ended (keep-open)** | all bars `accent`, no pulse, overlay visible as for any paused state |
+| **Paused** | everything stays (nothing hides in audio mode); the Play/Pause button shows the play icon; pulse decays and stops |
+| **Ended (keep-open)** | all bars `accent`, no pulse, elapsed = total, Play/Pause shows the play icon |
+| **Speed not 1×** | the accent speed pill is shown left of the gear (13.15); at 1× it is hidden |
+| **Speed menu open** | the §4 speed menu above the gear, the gear rotated 45° (13.15) |
+| **Fullscreen** | 13.2 fullscreen rules + 13.15; the fullscreen button shows `minimize` |
 | **Seeking (drag)** | 13.6 |
 | **Hover** | 13.6 |
 | **With / without cover** | 13.4 (art, or the music tile) |
 | **With / without tags** | 13.4 |
 | **Long title** | 13.4 ellipsis; tooltip with the full text |
 | **Arabic title** | 13.5 mirrored block |
-| **Minimum size 640×360** | compact column of 13.2; the playlist panel overlaps (13.2) |
+| **Minimum size 640×360** | compact column of 13.2 and the compact column of 13.15; the playlist panel overlaps (13.2) |
 | **Window resize** | the stage re-lays out each frame (title block and box are simple), bars re-resample; no animation |
 
 ### 13.11 Keyboard and menus
-Nothing new: Space, arrows, `F`, `A`, `L`, `I` and every header menu item behave as in the other sections. **Audio track** appears only with more than one audio track (§3.2). There is no setting to turn the waveform off in this version (gap 8).
+Nothing new: Space, arrows, `F`, `M`, `A`, `L`, `I`, `]`/`[` and every header menu item behave as in the other sections; every button of 13.15 has the same shortcut as its player twin (same tooltips "Name (key)" above the button). No button takes keyboard focus. **Audio track** appears only with more than one audio track (§3.2); in audio mode it is a 40×40 button at the top-right of the stage (13.15). There is no setting to turn the waveform off in this version (gap 8).
 
 ### 13.12 Motion (§11 tokens; everything is painted, no `QGraphicsOpacityEffect`, no blur; every animation is interruptible from its current value)
 | What | Enter | Exit |
@@ -606,21 +626,64 @@ Nothing new: Space, arrows, `F`, `A`, `L`, `I` and every header menu item behave
 | Tooltip | opacity 100 ms; position follows instantly | opacity 100 ms |
 | Live pulse | smoothing of 13.8, not a transition | decays with the 220 ms release |
 | Stage re-layout with the playlist panel | the title block's side margin animates **240 ms**, `enter` (the panel's translate); the **waveform fades out in 100 ms, re-flows to the new width while invisible, fades in in 160 ms `enter`** (re-flowing bar by bar every frame would make bars flicker) | the same, with the panel's 160 ms `exit` for the margin |
-| Overlay show/hide, play/pause icon, buttons, menus, OSD | unchanged (§11) | unchanged |
+| Time row + control row when a file opens | fade and slide together with the cover + title block row above (opacity 0→1 + translateY 8→0, 220 ms, `enter`) | opacity 1→0, 100 ms, `exit` |
+| Buttons (hover, press), Play ↔ Pause icon, gear rotation, speed pill, volume slider, menus, OSD | unchanged (§11); the pill uses the "Speed badge" row, the Play circle's hover is 13.15 | unchanged |
+| Overlay show/hide | **not applicable in audio mode** (no overlay, changed 2026-12-08) | — |
 
 **Reduced motion** (Windows "Animation effects" off, honored app-wide since 2026-12-06, see §11): the grow-in, the fades, the hover tints and the pulse are skipped (final state at once; no measuring filter).
 
 ### 13.13 Mockup
-`design/mockups/audio-mode.html` (added to §8's list when this section is approved). Values in the page: waveform box 1120×220 at 1280×800; 3 px bars, 2 px gaps; played 38 %; hover on one bar with the tooltip; the pulse is previewed with a simulated beat added to the envelope (the real source is 13.8). The switcher is a review aid and is not part of the app.
+`design/mockups/audio-mode.html` (added to §8's list when this section is approved). Values in the page: waveform box 1120×220 at 1280×800; 3 px bars, 2 px gaps; played 38 %; hover on one bar with the tooltip; the pulse is previewed with a simulated beat added to the envelope (the real source is 13.8). The switcher is a review aid and is not part of the app. Updated 2026-12-08 for 13.15: states `#ready` (default), `#computing` / `#flat`, `#nocover`, `#arabic`, `#narrow` (640×360), `#fullscreen` (1920×1080, no header, no radius) and `#speed` (pill at 1.5× with the speed menu open and the gear rotated). Renders: `design/renders_sora/audio-mode-<state>.png` (script `scripts/render_mockups_sora.py`).
 
 ### 13.14 Gaps / needs your decision
 1. **Double-click and long-press on the waveform** do nothing special (they only seek/scrub), so fullscreen and 2× hold work on the rest of the stage. You asked that the waveform "also responds" to those; I chose not to because a double-click would seek twice and fullscreen. Recommendation: keep it as designed.
 2. **Pulse on long files.** Resolved by the user 2026-12-06: the pulse uses live loudness (13.8), so it is a real beat on files of any length.
 3. **Playlist panel shrinks the stage** (≥ 480 px left) instead of overlapping. Recommendation: shrink, as designed; the cost is the 100/160 ms waveform fade when the panel opens or closes.
 4. **No-cover tile** (music icon) rather than no box. Recommendation: tile, so the block's layout never changes.
-5. **Two timelines** (waveform main, overlay timeline kept). Recommendation: keep both.
+5. **Resolved by the user 2026-12-08:** no overlay in audio mode; the waveform is the only seek surface and the controls sit under it (13.15). The earlier "two timelines" proposal is withdrawn.
 6. **Reduced motion:** decided by the user 2026-12-06: the Windows animation setting applies app-wide (§11).
 7. **New values:** the grow-in stagger (300 ms spread, bar 300 ms), the fullscreen box cap 320 px, the 6-bar pulse radius and the 1.12 max scale. Recommendation: accept; they are all in one table (13.3, 13.8, 13.12).
 8. **No setting to hide the waveform** (everything is automatic). Recommendation: none until someone asks.
 9. **Stage background** pure `#000` like the video. Alternative: `bg`. Recommendation: `#000` (no seam at the rounded corners and the same as video).
 10. **Title can use two lines** on wide windows? Designed as one line with ellipsis plus a tooltip. Recommendation: one line.
+
+### 13.15 Control row under the waveform (changed at the user's request 2026-12-08; replaces the overlay)
+
+Items marked **NEW** are Claude's call (the user left them open). Every colour is a §2 token, every motion a §11 token.
+
+**Stack (all inside the stage; x relative to the stage).**
+
+| Part | Regular (stage ≥ 720 wide and area ≥ 480 tall) | Compact (13.2 rule) | Fullscreen |
+|---|---|---|---|
+| Waveform box | 13.2 / 13.3 | 13.2 (64 px tall) | 13.2 (cap 320) |
+| Time row | 16 px tall line, **8 px** below the waveform box (NEW) | 6 px below | as regular |
+| Control row | **72 px** tall, **20 px** below the time row (NEW) | **56 px** tall, 10 px below | as regular |
+| Stack height | 220 + 8 + 16 + 20 + 72 = 336 | 64 + 6 + 16 + 10 + 56 = 152 | `wave + 116` |
+| Vertical placement (NEW) | the whole stack is centred in the free band between the title block's bottom and the stage's bottom: equal space above and below (1280×800: 102 px each; 640×360: 12 px each). If the band is too small the waveform box shrinks (never below 72, compact 48) so each side keeps at least 24 px (compact 10 px) | same | same |
+
+- **Time row:** elapsed on the left, total on the right, Sora 400 13 px, `muted`, tabular numbers, aligned to the first bar's left edge and the last bar's right edge. Format as the player's time label ("0:15", "1:07:18"). Elapsed is also the **click target of the remaining-time toggle**: clicking it shows "-0:07" (the same toggle the player's time label has, one shared state, session only; NEW: consistency with the player). Padding 4 px around the label for the hit area, `PointingHandCursor`, no hover background. While scrubbing it follows the pointer.
+- **Control row** is a **3-column grid** `1fr auto 1fr`, so the centre group stays exactly on the stage's centre line whatever the side columns hold. Horizontal extent = the waveform box width, but never closer than **64 px** to the stage's left/right edge (compact: **54 px**) so the side columns never touch the fullscreen button (NEW). It never auto-hides and takes no focus. Always LTR.
+
+| Part | Regular | Compact (NEW scale-down) |
+|---|---|---|
+| **Back 5 s / Forward 5 s** (centre) | 52×52, icon 30 px (the "5" at 10 px 600), `text` | 44×44, icon 26 (the "5" at 9 px) |
+| **Play/Pause** (centre) | **72 px circle**, `accent`, icon 30 px filled in `on-accent` | 56 px circle, icon 26 |
+| Gap in the centre group | **24 px** | 16 px |
+| **Volume** (left column, left-aligned) | button 48×48, icon 22 px, then the §11 hover slider (hidden, 160 ms to 64 px, `track` filled `text`, 3 px tall) opening to its right | button 40×40, icon 20, slider 48 px |
+| **Gear** (right column, right-aligned) | 48×48, icon 22 px, rotates 45° while its menu is open (§11) | 40×40, icon 20 |
+| **Speed pill** (left of the gear, 2 px gap) | height 26, padding 0 10, radius 13, `accent` background, `on-accent` text, Sora **13 px 600**, tabular numbers ("1.5×", "0.75×"); hit height 32 px | same, height 24, padding 0 8 |
+| **Fullscreen** | 40×40 at the stage's bottom-right corner, 16 px from the right and bottom edges, icon 20 px `text`, `maximize` / `minimize` | 40×40, 6 px from the edges |
+| **Audio track** (only with more than one audio track) and **Playlist** (only in a playlist) | 40×40 buttons at the stage's **top-right**, 12 px from the edges, Playlist rightmost, Audio track to its left, 8 px gap; same icons and tooltips as §3.2 / §9.1; the Playlist button has the §9.1 active background while the panel is open (NEW, the old right group has no room now) | same, 8 px from the edges |
+| **Previous / Next** (only in a playlist, §9.1) | 44×44, icon 22, one on each side of the centre group, 12 px from the skip buttons (NEW); Previous disabled on the first file, Next on the last | 40×40, icon 20, 8 px |
+| CC | **not shown** in audio mode | not shown |
+
+- **Hover and press** = the §11 button rows: hover background `rgba(255,255,255,0.10)` in 100 ms, press scale 1→0.92 in 80 ms. The Play circle has no visible white tint on `accent`, so its hover is `accent` → `#5EEAD4` (the link-hover tint the mockups already use) in 100 ms (NEW); press scale as the others. The pill hovers the same way as the Play circle. Play ↔ Pause icon cross-fade: §11. Muted shows `volume-x`.
+- **Speed pill at 1× (NEW):** **hidden.** It shows only when the speed is not 1×, exactly like the §3.2 badge, so a normal file keeps a clean row and the pill always means "this is not normal speed". It sits out of the flow (positioned left of the gear), so the gear never moves when it appears (§11 "Speed badge" spring: opacity 120 ms + scale 0.6→1 200 ms) or changes text. The pill and the gear both open the **same** speed menu.
+- **What the gear opens (NEW, consistency):** the **same speed menu as the player** (§4, 190 px wide; the player's ⚙ opens only the speed menu, there is no other settings popup). Placement as §4: above the button, right-aligned to the gear, 8 px gap, §11 menu motion scaling from its bottom-right corner. The menu is kept 8 px inside the stage; when the stage is too short for it (640×360), it keeps the §4 look and scrolls inside (max height = stage height − 16 px). Esc or a click outside closes it.
+- **Click conflicts:** the row and the time labels only do their own thing: a click is not a pause, a long press is not the 2× hold, a double-click is not fullscreen. The empty stage keeps the video-area conventions (13.6).
+- **Playlist panel (§9.2):** while the panel shrinks the stage (stage ≥ 560 px, 13.2) the grid reflows with the stage width (the centre group stays on the stage's own centre line, the side columns stay at the stage's edges). Below 560 px the panel overlaps and the stage does not move. With the panel docked, its bottom edge stops 64 px above the stage bottom in audio mode so the fullscreen button stays reachable (§9.2's "84 px above the controls" is replaced by this, NEW).
+- **Columns never collapse:** the minimum stage is 560 px (13.2), and at 560 px the compact row is 452 px wide with a 272 px centre group (with a playlist, 176 px without), leaving at least 88 px per side column, which fits the volume button + 48 px slider and the gear + pill. Nothing else shrinks below the compact sizes.
+- **Arabic / RTL:** the control row, time row and waveform **do not mirror** (media controls stay LTR: elapsed left, total right, Back left of Play, volume left, gear right). Only the title block mirrors (13.5). Numerals in the time row are Latin digits.
+- **OSD and the 2× indicator:** top-left and top-centre, unchanged (13.9). No cursor idle-hide (13.9).
+- **Keyboard focus:** none, as the player's buttons.
+11. **Audio-mode control layout (user change 2026-12-08)** and its NEW sub-decisions (13.15): hidden pill at 1×, cursor never hides, remaining-time toggle on the elapsed label, gear = the player's speed menu, compact scale-down, top-right Audio/Playlist buttons, playlist panel stops 64 px above the bottom. Recommendation: accept.
