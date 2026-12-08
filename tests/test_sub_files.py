@@ -29,11 +29,10 @@ def test_exact_and_tagged_names():
     ls = fake_fs({D: ["lesson1.mkv", "lesson1.srt", "lesson1.ar.srt", "lesson1.en.sdh.srt", "lesson1.ara.forced.srt",
                       "lesson1.v2.srt", "LESSON1.EN.SRT", "notes.txt"]})
     c = sf.find_sidecars(V, ls)
-    assert "lesson1.ar.srt" in names(c) and "lesson1.v2.srt" in names(c)
+    assert "lesson1.ar.srt" in names(c) and "lesson1.v2.srt" not in names(c)     # a free tag is not a sidecar (QA #15)
     by = {x.filename.lower(): x for x in c}
     assert by["lesson1.en.sdh.srt"].lang == "en" and "sdh" in by["lesson1.en.sdh.srt"].flags
     assert by["lesson1.ara.forced.srt"].forced
-    assert by["lesson1.v2.srt"].tag == "v2" and by["lesson1.v2.srt"].lang is None
     assert "notes.txt" not in names(c)
 
 
@@ -55,7 +54,7 @@ def test_subs_folders_and_stem_folder():
 def test_idx_sub_pair_and_cap_and_order():
     ls = fake_fs({D: ["lesson1.idx", "lesson1.sub"]})
     assert names(sf.find_sidecars(V, ls)) == ["lesson1.idx"]
-    many = [f"lesson1.v{i}.srt" for i in range(40)]
+    many = [f"lesson1.{code}.srt" for code in sf._LANGS if len(code) == 3][:40]
     assert len(sf.find_sidecars(V, fake_fs({D: many}))) == sf.MAX_CANDIDATES
     ls = fake_fs({D: ["lesson1.fr.srt", "lesson1.en.srt", "lesson1.ar.forced.srt", "lesson1.ar.srt", "lesson1.de.srt"]})
     assert names(sf.find_sidecars(V, ls)) == ["lesson1.ar.srt", "lesson1.ar.forced.srt", "lesson1.en.srt",
@@ -207,3 +206,16 @@ def test_prepare_errors(tmp_path):
     d = tmp_path / "dir.srt"
     d.mkdir()
     assert kind(d) in ("unreadable", "empty")
+
+
+def test_sidecar_is_exact_stem_plus_language_and_flag_tokens_only():
+    """QA #15: lesson.1.srt / lesson.part2.srt / lesson.backup.srt are not offered for lesson.mkv."""
+    v = os.path.join("C:\\", "vids", "lesson.mkv")
+    d = os.path.dirname(v)
+    good = ["lesson.srt", "lesson.ar.srt", "lesson.en.sdh.srt", "lesson.ara.forced.srt", "lesson.Arabic.srt",
+            "lesson.en.cc.srt", "lesson.eng.hi.srt", "lesson.fr.default.srt", "lesson.en.full.srt", "LESSON.DE.SRT",
+            "lesson.pt-BR.srt", "lesson.عربي.srt"]
+    bad = ["lesson.1.srt", "lesson.part2.srt", "lesson.backup.srt", "lesson.ar.backup.srt", "lesson.v2.srt",
+           "lesson.2.en.srt", "lesson.new.srt"]
+    got = names(sf.find_sidecars(v, fake_fs({d: good + bad})))
+    assert sorted(got, key=str.lower) == sorted(good, key=str.lower)

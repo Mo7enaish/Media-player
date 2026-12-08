@@ -147,8 +147,8 @@ def test_empty_state_note_and_cc_enabled(env):
 
 
 def test_more_than_seven_rows_scroll_and_actions_stay_fixed(env):
-    for i in range(8):
-        put(env, f"lesson1.v{i}.srt")
+    for code in ("ar", "en", "fr", "de", "es", "it", "ja", "ko"):
+        put(env, f"lesson1.{code}.srt")
     open_video(env)
     env.win.open_overlay_menu("cc")
     m = env.win._sub_menu

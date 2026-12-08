@@ -30,6 +30,8 @@ SUB_EXTS = ("srt", "ass", "ssa", "vtt", "sub")                  # offered by the
 SIDECAR_EXTS = SUB_EXTS + ("idx",)                              # idx = entry of a VobSub pair
 SUB_DIRS = ("subs", "sub", "subtitles", "subtitle")
 FLAGS = ("forced", "sdh", "hi", "cc", "default")
+# words that may follow the stem besides a language: the flags, and descriptive words players / rippers use (QA #15)
+EXTRA_TAGS = ("full", "hearing", "impaired", "captions", "caption", "commentary", "signs", "songs", "normal")
 MAX_CANDIDATES = 24
 MAX_BYTES = 10 * 1024 * 1024
 OSD_NAME_MAX = 40
@@ -166,6 +168,31 @@ def _parse_tags(rest: str) -> tuple[str | None, tuple[str, ...], str]:
     return lang, tuple(flags), " ".join(free)
 
 
+def _sidecar_tags(rest: str) -> tuple[str | None, tuple[str, ...]] | None:
+    """Tags between the video stem and the extension, for a SIDECAR match: language tokens (code, name, `pt-BR`) and
+    flag words only. Anything else (`1`, `part2`, `backup`) -> None: such a file is not offered for the video."""
+    lang: str | None = None
+    flags: list[str] = []
+    for tok in rest.split("."):
+        low = tok.lower()
+        if not low:
+            return None
+        if low in FLAGS:
+            flags.append(low)
+        elif low in EXTRA_TAGS:
+            continue
+        else:
+            lg = lang_from_token(low)
+            if lg is None:
+                head, _, region = low.replace("_", "-").partition("-")
+                if region and region.isalpha() and 2 <= len(region) <= 4:
+                    lg = lang_from_token(head)
+            if lg is None or lang is not None:
+                return None
+            lang = lg
+    return lang, tuple(flags)
+
+
 def _rank_pref(lang: str | None) -> int:
     n = (language_name(lang) or "").lower() if lang else ""
     return 0 if n == "arabic" else 1 if n == "english" else 2
@@ -211,8 +238,10 @@ def find_sidecars(video_path: str, listdir: Callable[[str], list[str]] = os.list
         elif base_l == stem_l:
             cand = Candidate(full)
         elif base_l.startswith(stem_l + "."):
-            lang, flags, free = _parse_tags(base[len(stem) + 1:])
-            cand = Candidate(full, lang, flags, free)
+            tags = _sidecar_tags(base[len(stem) + 1:])
+            if tags is None:
+                return
+            cand = Candidate(full, tags[0], tags[1])
         else:
             return
         seen.add(norm(full))
