@@ -485,7 +485,7 @@ def test_drag_scrubs_sets_dragging_and_finishes(env):
     assert w.cursor().shape() == Qt.CursorShape.SizeHorCursor
     QTest.mouseMove(w, env.pos(0.5))
     assert w.time() == pytest.approx(0.5 * DUR, rel=0.01)
-    assert env.win.overlay.timeline._pos == pytest.approx(0.5 * DUR, rel=0.01)       # the overlay timeline follows
+    assert env.stage.row.elapsed.text() == "30:00"                                    # the elapsed label follows the pointer
     QTest.mouseRelease(w, Qt.MouseButton.LeftButton, pos=env.pos(0.5))
     assert not env.win._dragging and not env.win.vis._drag and not w.dragging
     assert w.cursor().shape() == Qt.CursorShape.PointingHandCursor
@@ -752,30 +752,18 @@ def test_panel_closed_when_window_shrinks_below_room(env):
 
 
 # ======================================================================= overlay / cursor / dpr
-def test_overlay_hides_but_stage_stays(env):
+def test_nothing_hides_in_audio_mode_and_the_cursor_stays(env):
+    """13.9 (changed 2026-12-08): no overlay, so the idle hide does nothing; the cursor never hides either."""
     env.open()
     env.ready()
     env.play()
     env.win.vis._set(False, False)
     QApplication.processEvents()
-    assert env.stage.isVisible() and env.wave.isVisible()
-    assert env.wave.cursor().shape() == Qt.CursorShape.BlankCursor
-    env.win.vis._set(True, True)
+    assert env.stage.isVisible() and env.wave.isVisible() and not env.win.overlay.isVisible()
     assert env.wave.cursor().shape() == Qt.CursorShape.PointingHandCursor
-
-
-def test_press_on_waveform_shows_overlay_and_drag_keeps_it(env):
-    env.open()
-    env.ready()
-    env.play()
-    env.win.vis._set(False, False)
-    QTest.mousePress(env.wave, Qt.MouseButton.LeftButton, pos=env.pos(0.3))
-    assert env.win.vis.visible
-    QTest.mouseMove(env.wave, env.pos(0.4))
-    env.clock.advance(10)
-    env.win._tick_ui()
-    assert env.win.vis.visible
-    QTest.mouseRelease(env.wave, Qt.MouseButton.LeftButton, pos=env.pos(0.4))
+    assert env.win.surface.cursor().shape() != Qt.CursorShape.BlankCursor
+    env.win.vis._set(True, True)
+    assert env.wave.cursor().shape() == Qt.CursorShape.PointingHandCursor and not env.win.overlay.isVisible()
 
 
 def test_dpr_change_relayouts_bars_in_device_pixels(env):

@@ -58,6 +58,7 @@ class PlaylistPanel(QWidget):
     def __init__(self, info: Callable[[str], object], parent: QWidget) -> None:
         super().__init__(parent)
         self._info = info
+        self._bottom = theme.PANEL_BOTTOM
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
@@ -174,11 +175,15 @@ class PlaylistPanel(QWidget):
         elif self._pl is not None:
             self.open_panel()
 
+    def set_bottom(self, px: int) -> None:
+        """How far above the bottom the panel stops (84 px by default; 64 px in audio mode, 13.15)."""
+        self._bottom = px
+
     def place(self) -> None:
         pw = self.parentWidget()
         if pw is not None:
             self.setGeometry(pw.width() - theme.PANEL_W, 0, theme.PANEL_W,
-                             max(0, pw.height() - theme.PANEL_BOTTOM))
+                             max(0, pw.height() - self._bottom))
 
     # ---- geometry ----
     def list_rect(self) -> QRectF:

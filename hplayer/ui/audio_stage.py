@@ -5,6 +5,8 @@ as children of the video area over the black GL surface. No graphics effects: ev
   paints the title block and owns the layout, the data (peaks, cover) and the states (computing, ready, failed).
 * `WaveformWidget` (a sibling, only as big as the waveform hit box) paints the bars and takes the mouse: hover,
   click-to-seek, drag-to-scrub, live pulse. Bars are laid out in DEVICE pixels (`audio_layout.BarLayout`).
+* `AudioControlRow` (13.15, `audio_controls.py`): the time row and the never-hiding control row under the waveform, laid
+  out here together with the waveform (one stack, `audio_layout.stage_layout`).
 """
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import QWidget
 from hplayer.core import waveform as W
 from hplayer.core.timefmt import format_time
 from hplayer.ui import audio_layout as AL
+from hplayer.ui.audio_controls import AudioControlRow
 from hplayer.ui import motion, theme
 from hplayer.ui.fonts import font
 from hplayer.ui.icons import paint_icon
@@ -577,6 +580,7 @@ class AudioStage(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.wave = WaveformWidget(surface)
+        self.row = AudioControlRow(surface)
         self.tip = TimeTip(surface)
         self.text_tip = _TextTip(surface)
         self.tip_fade = motion.Tween(0.0, self._on_tip_fade)
@@ -609,9 +613,10 @@ class AudioStage(QWidget):
         self._cover_timer.timeout.connect(self._cover_gave_up)
         self._cover_fade = motion.Tween(0.0, self.update)
         # motion
-        self._blk = motion.Tween(0.0, self.update, self._blk_done)         # block opacity + translateY
+        self._blk = motion.Tween(0.0, self._blk_changed, self._blk_done)   # block + row opacity + translateY
         self._inset = motion.Tween(0.0, self.update)                       # block side margin (panel)
         self.wave.fade.on_done = self._wave_fade_done
+        self.wave.fade.on_change = self._wave_fade_changed
         self.title_tip_delay_ms = theme.AUDIO_TITLE_TIP_DELAY_MS
         self._title_timer = QTimer(self)
         self._title_timer.setSingleShot(True)
@@ -633,10 +638,24 @@ class AudioStage(QWidget):
         if a is not None:
             self.stackUnder(a)
             self.wave.stackUnder(a)
+            self.row.stack_under(a)
+
+    def _blk_changed(self) -> None:
+        self.row.set_enter(self._blk.value)
+        self.update()
+
+    def _wave_fade_changed(self) -> None:
+        self.wave.update()
+        self.row.set_fade(self.wave.fade.value)
 
     def layout_now(self, wave: bool = False) -> AL.StageLayout:
-        inset = self._wave_inset if wave else theme.PANEL_W * self._inset.value
-        return AL.stage_layout(self.width(), self.height(), self.fullscreen, inset)
+        """`wave`: the layout the waveform / time row / control row use now (they re-flow after their fade-out); otherwise
+        the title block's, whose margin animates. 13.2: the compact rule is judged on the stage's width after the shrink,
+        i.e. on the panel's final state."""
+        if wave:
+            return AL.stage_layout(self.width(), self.height(), self.fullscreen, self._wave_inset)
+        return AL.stage_layout(self.width(), self.height(), self.fullscreen, theme.PANEL_W * self._inset.value,
+                               compact_inset=theme.PANEL_W if self._panel_want else 0.0)
 
     def relayout(self, w: int | None = None, h: int | None = None) -> None:
         """The video area was resized (or the layout rules changed): re-lay out at once, no animation."""
@@ -655,11 +674,13 @@ class AudioStage(QWidget):
     def _apply_wave_layout(self) -> None:
         lay = self.layout_now(wave=True)
         self.wave.set_box(lay.box_x, lay.box_y, lay.box_w, lay.box_h)
+        self.row.layout_now(lay, lay.stage_w, self.wave.dpr())
 
     def on_dpr_changed(self) -> None:
         self._cover_pm = None
         self._cover_pm_key = None
         self.wave.relayout()
+        self.row.layout_now(dpr=self.wave.dpr())
         self.update()
 
     def set_fullscreen(self, fs: bool) -> None:
@@ -667,6 +688,7 @@ class AudioStage(QWidget):
             self.fullscreen = fs
             self._fonts.clear()
             self.relayout()
+        self.row.set_fullscreen_state(fs)
 
     # ================= file lifecycle =================
     def show_file(self, path: str | None, info: dict, key: str | None) -> None:
@@ -694,6 +716,8 @@ class AudioStage(QWidget):
         self._apply_wave_layout()
         self.show()
         self.wave.show()
+        self.row.show_all()
+        self.row.set_enter(self._blk.value)
         self._restack()
         self._blk.go(1.0, theme.AUDIO_BLOCK_IN_MS, motion.ENTER)
         self.update()
@@ -719,6 +743,7 @@ class AudioStage(QWidget):
         self._hide_tips()
         self.wave._ticker.stop()
         self.wave.hide()
+        self.row.hide_all()
         self.hide()
 
     def _blk_done(self) -> None:
@@ -771,6 +796,9 @@ class AudioStage(QWidget):
         self._dur = duration
         if self._shown:
             self.wave.set_time(position, duration, playing, speed, ended, jump)
+            if not self.wave.dragging:
+                self.row.set_time(0.0 if ended and not duration else (duration if ended and duration else position),
+                                  duration)
 
     def set_cursor_hidden(self, hidden: bool) -> None:
         self.wave.set_cursor_hidden(hidden)

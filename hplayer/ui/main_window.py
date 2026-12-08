@@ -35,6 +35,7 @@ from hplayer.core.playlist import scan_folder
 from hplayer.core.types import FileKey, PlayerState, PlayState
 from hplayer.engine.protocol import EngineProtocol
 from hplayer.ui import motion, theme
+from hplayer.ui import audio_layout as AL
 from hplayer.ui.audio_stage import AudioStage
 from hplayer.ui.header import HeaderBar
 from hplayer.ui.keymap import is_altgr_or_ctrl_alt, logical_key
@@ -215,17 +216,29 @@ class MainWindow(QWidget):
         c.prev_file.connect(self.controller.previous)
         c.next_file.connect(self.controller.next)
         c.playlist_toggled.connect(self.panel.toggle)
+        c.remaining_changed.connect(self.stage.row.set_remaining)
+        r = self.stage.row                      # audio mode (13.15): the same actions from the control row under the waveform
+        r.play_pause.connect(self.controller.toggle_pause)
+        r.back30.connect(lambda: self.seek_by(-theme.SKIP_BUTTON_S))
+        r.fwd30.connect(lambda: self.seek_by(theme.SKIP_BUTTON_S))
+        r.volume_changed.connect(self.controller.set_volume)
+        r.mute_toggled.connect(self.controller.toggle_mute)
+        r.audio_menu.connect(lambda: self.open_overlay_menu("audio"))
+        r.speed_menu.connect(lambda: self.open_overlay_menu("settings"))
+        r.fullscreen.connect(self.toggle_fullscreen)
+        r.prev_file.connect(self.controller.previous)
+        r.next_file.connect(self.controller.next)
+        r.playlist_toggled.connect(self.panel.toggle)
+        r.remaining_clicked.connect(lambda: c.set_remaining(not c.remaining()))
         self.panel.jump_requested.connect(self.controller.jump_to)
         self.panel.close_requested.connect(self.panel.close_panel)
         self.panel.opened.connect(self._panel_state_changed)
         self.panel.closed.connect(self._panel_state_changed)
-        w = self.stage.wave                     # the waveform is a seek surface like the timeline (spec 13.6)
-        w.pressed.connect(self.vis.mouse_moved_in_video)
+        w = self.stage.wave                     # the waveform is the only seek surface in audio mode (spec 13.6)
         w.seek_requested.connect(self._on_wave_seek)
         w.drag_started.connect(self._on_drag_started)
         w.drag_moved.connect(self._on_wave_drag_moved)
         w.drag_finished.connect(self._on_drag_finished)
-        w.hover_changed.connect(lambda b: b and self.vis.mouse_moved_in_video())
         self.stage.waveform_failed.connect(lambda: self.engine.show_osd(theme.AUDIO_FAIL_OSD))
         self.controller.audio_mode_changed.connect(self._on_audio_mode)
         self.controller.sub_files_changed.connect(self._on_sub_files_changed)
@@ -328,7 +341,7 @@ class MainWindow(QWidget):
             d = getattr(w, "toast", None)
             if d is not None:
                 d.dismiss()
-            self.overlay.fade_to(self.vis.visible, animate=False)
+            self._sync_overlay(animate=False)
             self.surface.setFocus()
             if animate:
                 self._view.go(0.0, theme.MOTION_VIEW_MS, motion.OUT)
@@ -367,6 +380,7 @@ class MainWindow(QWidget):
         name = self._overlay_menu_name.get(m)
         if name:
             self.overlay.controls.set_active_button(name)
+            self.stage.row.set_active_button(name)
         hname = self._header_menu_name.get(m)
         if hname:
             self.header.set_active(hname)
@@ -378,6 +392,7 @@ class MainWindow(QWidget):
         self._sync_menu_open()
         if m in self._overlay_menu_name and not any(o.is_open() for o in self._overlay_menu_name if o is not m):
             self.overlay.controls.set_active_button(None)
+            self.stage.row.set_active_button(None)
         if m in self._header_menu_name:
             self.header.set_active(None)
         if self._modal is None:
@@ -408,6 +423,7 @@ class MainWindow(QWidget):
             self._paused_flag = paused
             self.vis.set_paused(paused)
             self.overlay.controls.set_playing(not paused)
+            self.stage.row.set_playing(not paused)
         idle = st.state == PlayState.IDLE
         if idle:
             self.stage.hide_now()                       # stop / start screen: the stage never lingers
@@ -427,6 +443,7 @@ class MainWindow(QWidget):
         self._audio, self._subs, self._aid, self._sid, self._subs_visible = audio, subs, aid, sid, subs_visible
         c = self.overlay.controls
         c.set_audio_visible(len(audio) > 1)
+        self.stage.row.set_audio_visible(len(audio) > 1)
         c.set_subs(True, sid is not None and subs_visible)      # CC stays usable without tracks: "Add subtitle file..." lives there
         self.overlay.relayout(self.surface.width(), self.surface.height())
 
@@ -518,8 +535,9 @@ class MainWindow(QWidget):
 
     def _update_playlist_controls(self) -> None:
         pl = self.controller.playlist
-        self.overlay.controls.set_playlist(pl is not None, self.controller.playlist_index,
-                                           len(pl) if pl is not None else 0)
+        n = len(pl) if pl is not None else 0
+        self.overlay.controls.set_playlist(pl is not None, self.controller.playlist_index, n)
+        self.stage.row.set_playlist(pl is not None, self.controller.playlist_index, n)
 
     def _on_playlist_changed(self, pl) -> None:
         self.panel.set_playlist(pl)
@@ -532,6 +550,7 @@ class MainWindow(QWidget):
 
     def _panel_state_changed(self) -> None:
         self.overlay.controls.set_panel_open(self.panel.is_open())
+        self.stage.row.set_panel_open(self.panel.is_open())
         self.stage.set_panel_open(self.panel.is_open())
         self._sync_menu_open()
         if self.panel.is_open():
@@ -570,19 +589,32 @@ class MainWindow(QWidget):
         if not self._dragging:
             c.set_time(st.position, st.duration)
             self.overlay.timeline.set_progress(st.position, st.duration)
+            self.stage.row.set_time(st.duration if st.state == PlayState.ENDED and st.duration else st.position,
+                                    st.duration)
         c.set_volume(st.volume, st.muted)
         c.set_speed(st.speed)
+        self.stage.row.set_volume(st.volume, st.muted)
+        self.stage.row.set_speed(st.speed)
 
     # ================= overlay visibility =================
     def _on_vis_changed(self) -> None:
+        self._sync_overlay()
+        self._apply_cursor()
+        self.controller.on_overlay_changed(self.vis.visible and not self.controller.audio_mode, self.surface.height())
+
+    def _sync_overlay(self, animate: bool = True) -> None:
+        """The bottom overlay follows the show / hide rules for video; in audio mode there is none at all (13.15)."""
         if not self._start_visible:
-            self.overlay.fade_to(self.vis.visible)
-        if self.vis.cursor_visible:
+            self.overlay.fade_to(self.vis.visible and not self.controller.audio_mode, animate=animate)
+
+    def _apply_cursor(self) -> None:
+        """The cursor hides with the overlay for video (3.3); in audio mode it never hides (13.9)."""
+        show = self.vis.cursor_visible or self.controller.audio_mode
+        if show:
             self.surface.unsetCursor()
         else:
             self.surface.setCursor(Qt.CursorShape.BlankCursor)
-        self.stage.set_cursor_hidden(not self.vis.cursor_visible)
-        self.controller.on_overlay_changed(self.vis.visible, self.surface.height())
+        self.stage.set_cursor_hidden(not show)
 
     def _on_hover_controls(self, b: bool) -> None:
         self.vis.set_hover_controls(b)
@@ -598,7 +630,7 @@ class MainWindow(QWidget):
     def _on_surface_resized(self, w: int, h: int) -> None:
         self.overlay.relayout(w, h)
         self.stage.relayout(w, h)
-        self.panel.place()
+        self._apply_panel_bottom()
         self.bubbles.place(w, h)
         self.controller.on_overlay_changed(self.vis.visible, h)
         for m in list(self._open_menus):
@@ -621,14 +653,18 @@ class MainWindow(QWidget):
             self.controller.seek_to(t)
 
     def _on_wave_seek(self, t: float) -> None:
-        self.vis.mouse_moved_in_video()
         self.controller.seek_to(t)
 
     def _on_wave_drag_moved(self, t: float) -> None:
         self._on_drag_moved(t)
-        self.overlay.timeline.set_progress(t, self._latest.duration if self._latest else None)
+        self.stage.row.set_time(t, self._latest.duration if self._latest else None)
 
     # ================= audio mode (spec 13) =================
+    def _apply_panel_bottom(self) -> None:
+        """9.2 / 13.15: the playlist panel stops 64 px above the bottom in audio mode (the fullscreen button stays reachable)."""
+        self.panel.set_bottom(AL.panel_bottom(self.controller.audio_mode))
+        self.panel.place()
+
     def _on_wave_ready(self, key: str, peaks) -> None:
         self.stage.set_peaks(key, peaks)
         self._sync_meter()
@@ -646,6 +682,9 @@ class MainWindow(QWidget):
             self.engine.stop_level_meter()
 
     def _on_audio_mode(self, on: bool, info: dict) -> None:
+        self._sync_overlay(animate=False)          # audio mode: no overlay; the video overlay returns for a video file
+        self._apply_cursor()
+        self._apply_panel_bottom()
         if not on:
             self.engine.stop_level_meter()
             if self.waveforms is not None:
@@ -660,7 +699,7 @@ class MainWindow(QWidget):
                 self.waveforms.request_cover(path)
         self.stage.show_file(path, info, key)
         self.stage.set_fullscreen(self.isFullScreen())
-        self.stage.set_cursor_hidden(not self.vis.cursor_visible)
+        self._apply_cursor()
         st = self._latest
         if st is not None:
             self.stage.set_progress(st.position, st.duration, st.state == PlayState.PLAYING, st.speed,
@@ -680,9 +719,11 @@ class MainWindow(QWidget):
         for m in (self._speed_menu, self._sub_menu, self._audio_menu, self._adj_popup):
             if m is not menu and m.is_open():
                 m.close_menu()
+        audio_ui = self.controller.audio_mode and self.stage.active and kind in ("settings", "audio")
+        menu.set_max_height(10 ** 6 if audio_ui else None)       # audio mode: every row, then cut to the room (13.15)
         if kind == "settings":
             cur = self._latest.speed if self._latest else 1.0
-            items = [MenuItem("Normal" if s == 1.0 else f"{s:g}\u00d7", s, checked=abs(s - cur) < 1e-9)
+            items = [MenuItem("Normal" if s == 1.0 else f"{s:g}\u00d7", s, checked=abs(s - cur) < 1e-9, scroll=audio_ui)
                      for s in speed_steps.STEPS]
             menu.set_items(items, title="Playback speed")
         elif kind == "cc":
@@ -690,9 +731,29 @@ class MainWindow(QWidget):
         else:
             items = [MenuItem(track_labels.audio_label(t), t.id, checked=self._aid == t.id) for t in self._audio]
             menu.set_items(items, title="Audio", footer="A next track")
+        if audio_ui:
+            self._popup_audio_menu(kind, menu)
+            return
         rect = self.overlay.controls.button_rects()[kind]
         right = self.overlay.controls.mapTo(self.surface, QPoint(rect.right() + 1, 0)).x()
         menu.popup_above(right, self.surface.height() - theme.MENU_BOTTOM_GAP)
+
+    def _popup_audio_menu(self, kind: str, menu: PopupMenu) -> None:
+        """13.15: the speed menu opens above the gear (right-aligned, 8 px gap, 8 px inside the stage; a stage too short
+        for it scrolls inside); the audio-track menu opens below its button at the stage's top-right."""
+        row = self.stage.row
+        w, natural = menu.box_size()
+        sh = self.surface.height()
+        if kind == "settings":
+            g = row.gear_rect()
+            x, y, w, h = AL.menu_rect(g.right() + 1, g.y(), w, natural, sh)
+            menu.set_max_height(h)
+            menu.popup_above(g.right() + 1, y + h)
+        else:
+            b = row.rect_of("audio")
+            left = max(theme.AUDIO_MENU_INSET, b.right() + 1 - w)
+            menu.set_max_height(max(80, sh - (b.bottom() + 1 + theme.AUDIO_MENU_GAP) - theme.AUDIO_MENU_INSET))
+            menu.popup_below(left, b.bottom() + 1 + theme.AUDIO_MENU_GAP)
 
     # ---- subtitle menu (spec 12.1) ----
     def _sub_menu_items(self) -> list[MenuItem]:
@@ -910,7 +971,8 @@ class MainWindow(QWidget):
     # ================= actions =================
     def seek_by(self, s: int) -> None:
         self.controller.seek_by(s)
-        self.bubbles.flash(s, ("+" if s > 0 else MINUS) + f"{abs(s)} s")
+        if not self.controller.audio_mode:          # 13.9: the on-screen skip buttons animate instead; the OSD stays
+            self.bubbles.flash(s, ("+" if s > 0 else MINUS) + f"{abs(s)} s")
         self.engine.show_osd(("+" if s > 0 else MINUS) + f"{abs(s)} s")
 
     def toggle_fullscreen(self) -> None:
